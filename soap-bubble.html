@@ -511,9 +511,12 @@ const floor=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShaderMateri
   fragmentShader:`precision highp float;
 ${MERC}uniform sampler2D uTex; uniform vec3 uCtr; uniform float uSpin; varying vec3 vP;
 void main(){ vec3 dv=vP-uCtr; float dist=length(dv); vec3 dir=dv/dist; float cs=cos(uSpin), sn=sin(uSpin); vec3 dl=vec3(cs*dir.x-sn*dir.z,dir.y,sn*dir.x+cs*dir.z);
-  float u1=atan(dl.z,-dl.x)/6.2831853, u2=fract(u1), v=merc(1.-acos(clamp(dl.y,-1.,1.))/3.14159265);
+  float ve=1.-acos(clamp(dl.y,-1.,1.))/3.14159265, u1=atan(dl.z,-dl.x)/6.2831853, u2=fract(u1), v=merc(ve);
   /* the wrap-round join would show as a line; read the picture both ways and keep the one that is smooth here */
   vec3 col=mix(texture2D(uTex,vec2(u2,v),4.3).rgb,texture2D(uTex,vec2(u1,v),4.3).rgb,step(fwidth(u1),fwidth(u2)+1e-6));
+  /* straight under the globe the floor looks up at the pole, where the picture ends: every direction round the pole reads a different edge texel,
+     which showed as a pinwheel of wedges. There the light is the calm average of the paint round the pole instead. */
+  { float cap=smoothstep(.80,.95,abs(ve*2.-1.)); if(cap>0.){ float yc=ve>.5?.97:.03; vec3 a=vec3(0.); for(int i=0;i<8;i++) a+=texture2D(uTex,vec2((float(i)+.5)/8.,yc),6.).rgb; col=mix(col,a/8.,cap); } }
   col=mix(vec3(dot(col,vec3(.3,.59,.11))),col,1.35);   /* a little more colour in the light than in the paint average */
   float cz=max(-dir.y,0.); vec3 c=max(col,0.)*cz*cz*cz/(dist*dist)*3.;   /* light falls mostly straight down: a defined pool, black beyond it */
   gl_FragColor=vec4(c*smoothstep(7.,2.5,length(vP.xz)),1.); }`}));
