@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soap bubble</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#f1ecf5;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+#tip{opacity:.8}
+#bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2;background:rgba(10,12,20,.6);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;backdrop-filter:blur(8px)}
+button{font:inherit;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:rgba(255,255,255,.2)}
+select,#txt{font:inherit;color:#fff;background:rgba(20,20,34,.9);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:5px 8px}
+#txt{width:9em}
+#bar label{display:flex;gap:8px;align-items:center;white-space:nowrap}
+#bar .sp{flex:1}
+#hud{position:fixed;left:14px;top:12px;z-index:2;text-shadow:0 1px 3px #000,0 0 8px #000;white-space:pre;pointer-events:none;opacity:.75}
+</style></head><body>
+<div id="hud"></div>
+<div id="bar"><button id="ins" title="Go to the centre of the globe and look out, or back outside (I)">View: outside</button><button id="spn" title="The globe turns slowly by itself (S)">Spin: on</button><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button><button id="col" title="Next colour set (C)">Colours: pour</button><button id="cyc" title="Colour sets change by themselves (V)">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: on</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="30"></label><label title="How many colour bands the film shows from top to bottom">Bands <input id="bnd" type="range" min="0" max="100" value="33"></label><label title="How hard the edge between one colour and the next is">Sharpness <input id="shp" type="range" min="0" max="100" value="75"></label><label title="How strongly the small circles riding the film show">Circles <input id="cir" type="range" min="0" max="100" value="50"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="50"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label title="Lets the far side of the globe show through the near side">See-through <input id="trn" type="range" min="0" max="100" value="8"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the seam between two paints is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip">On the bubble: click touches the film, drag stirs. Beside it: drag turns the view (or Shift-drag anywhere). Scroll: zoom.</span></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script>
+/* The whole lab runs inside main(), which is only called once the page has a real size. Inside a chat panel the frame can start at 0 x 0;
+   starting then gave every texture a size of zero or not-a-number, and the picture stayed blank. */
+function main(){
+/* Soap bubble: the globe from paint-globe.html, but its skin is a soap film instead of paint.
+   A soap film has no colour of its own. Light bounces off its front and off its back, and the two bounces add or cancel depending on how thick
+   the film is, so each thickness shows as one colour. The swirling bands on a bubble are a map of the film's thickness.
+   So here the flow carries one number, the film's thickness (in dye.r), and the colour is worked out from it (filmCol), also allowing for the
+   angle it is seen from, which is why the colours shift as you move round. No paints, no layers: the bands are the thickness itself, drawn out by the flow.
+   The film is thin at the top and thick at the bottom, as on a real bubble (it drains), and that is alive: a patch thinner than its level rises,
+   a thicker one sinks, and the liquid they push aside curls into the plumes and swirls. Reference: a 6 s macro clip from the owner (inspiration only). */
+const $=s=>document.querySelector(s), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+/* ---------------- tuning ---------------- */
+const DT=1/90;          /* fixed simulation step, seconds */
+const ITER=26;          /* pressure iterations per step */
+const HREF=.7;          /* film thickness above which pigment pushes outward */
+const KAP=1;            /* how hard excess thickness pushes (1/s per unit of excess) */
+const DRAG=3;           /* velocity drag, 1/s: a burst is over within 1 to 2 s */
+const VORT=.004;        /* vorticity confinement */
+const FING=0;           /* edge fingering: growth rate of fast and slow lanes, 1/s */
+const CNOISE=0;         /* curl noise at moving edges */
+const MIX=0;           /* how much moving liquid mixes into what it crosses */
+const FADE=.0035;       /* global dye fade, 1/s, when beads only come from clicks */
+const FADE_AUTO=.028;   /* faster while beads drop by themselves, so old colour makes room */
+const NBURST=6;
+const QUAL=[[160,512],[224,768],[288,1024],[352,1280],[416,1536]];   /* [velocity, dye] size on the short side */
+
+const NP=6;   /* paints in use (room for 8) */
+const PALS=[
+  {name:'pour',   pig:[[.93,.20,.36],[.25,.68,.86],[.10,.18,.75],[.98,.50,.12],[.98,.60,.72],[.97,.95,.92]]},
+  {name:'candy',  pig:[[.22,.52,.90],[.95,.52,.16],[.97,.66,.80],[.55,.36,.82],[.84,.20,.10],[.96,.95,.97]]},
+  {name:'tropic', pig:[[.05,.62,.60],[.98,.42,.35],[.99,.80,.20],[.07,.12,.42],[.70,.93,.82],[.97,.96,.93]]},
+  {name:'ink',    pig:[[.05,.05,.07],[.96,.95,.93],[.50,.50,.55],[.85,.65,.20],[.20,.20,.26],[.80,.10,.12]]}
+];
+let pal=0, pigN=0;
+
+/* ---------------- renderer and passes ---------------- */
+const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'high-performance'});
+document.body.prepend(renderer.domElement);
+const gl=renderer.getContext();
+const FLOAT_OK=!!(renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float') : gl.getExtension('EXT_color_buffer_half_float'));
+if(!renderer.capabilities.isWebGL2) gl.getExtension('OES_texture_half_float_linear');
+const cam=new THREE.Camera(), scn=new THREE.Scene(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)); quad.frustumCulled=false; scn.add(quad);
+function pass(mat,target){ quad.material=mat; renderer.setRenderTarget(target); renderer.render(scn,cam); }
+const F32=!!(renderer.capabilities.isWebGL2&&gl.getExtension('EXT_color_buffer_float')&&gl.getExtension('OES_texture_float_linear'));
+function rt(w,h,full){ return new THREE.WebGLRenderTarget(w,h,{type:(full&&F32)?THREE.FloatType:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,wrapT:THREE.ClampToEdgeWrapping,depthBuffer:false,stencilBuffer:false,generateMipmaps:false}); }
+function pair(w,h,full){ return {a:rt(w,h,full),b:rt(w,h,full),swap(){ const t=this.a; this.a=this.b; this.b=t; },dispose(){ this.a.dispose(); this.b.dispose(); }}; }
+
+const STRAT=11;   /* how much thicker the film is at the bottom than at the top, in the flow's own units */
+const FILM=`uniform float uD0,uDk,uSharp,uStep,uSpotAmt; uniform sampler2D uSpots;
+/* Sharpness: thickness is gathered into steps (uStep nanometres each), so each band is one flat colour with a hard edge to the next. At 0 it is the smooth film. */
+float bandT(float d){ float t=d/uStep, b=floor(t), f=t-b, w=max(.5*(1.-uSharp),fwidth(t)*.75); return (b+smoothstep(.5-w,.5+w,f))*uStep; }
+/* small round patches riding the film (drawn into uSpots): each is a little dome or dimple of thickness, so it shows as a tiny circle with its own rings */
+float spotv(vec2 uv){ vec4 q=texture2D(uSpots,uv); return (q.r-q.g)*uSpotAmt; }
+/* the colour of a soap film d nanometres thick. ct is the cosine of the light's angle inside the film: seen at a slant the light's path
+   through the film changes, and the colour with it. Thick film shows paler, as real films do. Under about 40 nm it is black. */
+vec3 filmCol(float d,float ct){ vec3 ph=6.2831853*1.33*d*ct/vec3(650.,532.,455.); vec3 c=sin(ph); c*=c;
+  return mix(vec3(dot(c,vec3(.34,.33,.33))),c,.3+.7*exp(-d/1500.)); }
+`;
+const FU={uD0:{value:70},uDk:{value:48},uSharp:{value:.75},uStep:{value:24},uSpotAmt:{value:3},uSpots:{value:null}};   /* top of the bubble about 105 nm (pale gold), bottom about 500 nm (cyan-green): gold, orange, magenta, blue, cyan on the way down */
+const VS=`varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }`;
+const NOISE=`
+float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
+float h2(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+vec2(1.,1.)),f.x),f.y); }
+float fb(vec2 p){ return vn(p)*.55+vn(p*2.13+7.7)*.3+vn(p*4.31+19.1)*.15; }
+`;
+function mat(fs,uni){ return new THREE.ShaderMaterial({uniforms:uni,vertexShader:VS,fragmentShader:'precision highp float; varying vec2 vUv;\n'+fs,depthTest:false,depthWrite:false}); }
+const v2=()=>({value:new THREE.Vector2()}), tx=()=>({value:null}), fl=v=>({value:v});
+
+/* shared values: uTx = one velocity texel in uv, uDx = its size in height units, uAsp = domain width / height */
+/* walls: a picture of where the liquid cannot be (red = 1 is solid), drawn on a 2D canvas: everything outside the mask shape, and the collision objects.
+   uClosed = 1 when a mask shape is on: then the picture's own edges are walls too and nothing can leave. */
+const maskCv=document.createElement('canvas'); maskCv.width=maskCv.height=16;
+const maskTex=new THREE.CanvasTexture(maskCv); maskTex.minFilter=maskTex.magFilter=THREE.LinearFilter; maskTex.generateMipmaps=false;
+const S={uTx:v2(),uDx:fl(1),uAsp:fl(1),uDt:fl(DT),uTime:fl(0),uSolid:{value:maskTex},uClosed:fl(0),uWalls:fl(0)};
+const SOL=`uniform sampler2D uSolid; uniform float uClosed,uWalls;
+float sol(vec2 uv){ return (uv.y<0.||uv.y>1.)?1.:0.; }   /* the only walls are the top and bottom edges (the poles); sideways the picture wraps round */
+`;
+const W={uSolid:S.uSolid,uClosed:S.uClosed,uWalls:S.uWalls};   /* uWalls = 0 with no shapes at all: the wall picture is then never read */
+
+const M={};
+M.curl=mat(`uniform sampler2D uV; uniform vec2 uTx; uniform float uDx;
+void main(){ float L=texture2D(uV,vUv-vec2(uTx.x,0.)).y, R=texture2D(uV,vUv+vec2(uTx.x,0.)).y, B=texture2D(uV,vUv-vec2(0.,uTx.y)).x, T=texture2D(uV,vUv+vec2(0.,uTx.y)).x;
+  gl_FragColor=vec4((R-L-T+B)*.5/uDx,0.,0.,1.); }`,{uV:tx(),uTx:S.uTx,uDx:S.uDx});
+
+/* forces on the velocity: vorticity confinement, fingering and curl noise at moving edges, a very slow ambient drift, then drag */
+M.force=mat(`uniform sampler2D uV,uCurl,uDye; uniform vec2 uTx; uniform float uDx,uAsp,uDt,uTime,uVort,uFing,uCn,uDrag,uAmb,uBuoy,uStrat; uniform vec4 uB[${NBURST}];
+${NOISE}${SOL}
+float q(vec2 uv){ return 1.-exp(-1.1*texture2D(uDye,uv).a); }
+/* the slow wide currents, made to join up with themselves round the globe (they are read off a circle, not a line) */
+float psi(vec2 p){ float th=p.x/uAsp*6.2831853; return fb(vec2(cos(th)*1.3+uTime*.035,p.y*2.2))+fb(vec2(sin(th)*1.3+5.2,p.y*2.2+uTime*.03)); }
+float an(float th,float sd,float K){ float x=(th/6.2831853+.5)*K, i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(h1(mod(i,K)+sd*17.3+K),h1(mod(i+1.,K)+sd*17.3+K),f); }
+void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
+  float cL=texture2D(uCurl,vUv-vec2(uTx.x,0.)).x, cR=texture2D(uCurl,vUv+vec2(uTx.x,0.)).x, cB=texture2D(uCurl,vUv-vec2(0.,uTx.y)).x, cT=texture2D(uCurl,vUv+vec2(0.,uTx.y)).x, c=texture2D(uCurl,vUv).x;
+  vec2 f=.5*vec2(abs(cT)-abs(cB),abs(cR)-abs(cL)); f/=length(f)+1e-4; f*=c*uVort; f.y=-f.y;
+  /* edge of a pool: where the (soft-limited) thickness changes quickly */
+  vec2 g=vec2(q(vUv+vec2(uTx.x,0.))-q(vUv-vec2(uTx.x,0.)),q(vUv+vec2(0.,uTx.y))-q(vUv-vec2(0.,uTx.y)))*.5/uDx;
+  float edge=clamp(length(g)*.03,0.,1.), sp=length(v);
+  /* fingering: around each recent burst, lanes by angle in which the outward flow at the edge is sped up or held back */
+  for(int b=0;b<${NBURST};b++){ vec2 d=p-uB[b].xy; float r=length(d); vec2 rh=d/max(r,1e-4); float th=atan(d.y,d.x), sd=uB[b].z;
+    float n=(an(th,sd,7.)*.5+an(th,sd,17.)*.8+an(th,sd,37.)*.9)/2.2; n=n*n*2.6-.75;
+    float w=uB[b].w*exp(-r*r/.07); f+=rh*max(dot(v,rh),0.)*n*w*edge*uFing; }
+  /* small eddies where an edge is moving */
+  float e=.004; vec2 pn=p*46.+uTime*.15; float n0=fb(pn), nx=fb(pn+vec2(e*46.,0.)), ny=fb(pn+vec2(0.,e*46.));
+  f+=vec2(ny-n0,-(nx-n0))/e*edge*sp*uCn;
+  /* ambient drift, always on, very slow */
+  float a0=psi(p), ax=psi(p+vec2(.05,0.)), ay=psi(p+vec2(0.,.05));
+  f+=vec2(ay-a0,-(ax-a0))*uAmb;
+  /* the film's level: thin at the top, thick at the bottom. Film thinner than its level here is light and rises; thicker is heavy and sinks. */
+  f.y+=uBuoy*((1.-vUv.y)*uStrat+1.-texture2D(uDye,vUv).r);
+  v+=f*uDt; v/=1.+uDrag*uDt;
+  /* inside a closed shape the liquid is a little stickier and grips the walls: each cell leans towards its neighbours (a wall counts as still).
+     Without this, narrow parts of a shape pick up a cell-sized ripple, which prints a grid into the colour. */
+  if(uClosed>.5){ vec2 l=vUv-vec2(uTx.x,0.), r=vUv+vec2(uTx.x,0.), b=vUv-vec2(0.,uTx.y), t=vUv+vec2(0.,uTx.y);
+    vec2 av=(texture2D(uV,l).xy*(1.-sol(l))+texture2D(uV,r).xy*(1.-sol(r))+texture2D(uV,b).xy*(1.-sol(b))+texture2D(uV,t).xy*(1.-sol(t)))*.25;
+    v=mix(v,av+f*uDt,.07); }
+  v*=1.-sol(vUv);
+  gl_FragColor=vec4(v,0.,1.); }`,{...W,uV:tx(),uCurl:tx(),uDye:tx(),uTx:S.uTx,uDx:S.uDx,uAsp:S.uAsp,uDt:S.uDt,uTime:S.uTime,uVort:fl(VORT),uFing:fl(FING),uCn:fl(CNOISE),uDrag:fl(DRAG),uAmb:fl(.11),uBuoy:fl(.12),uStrat:fl(STRAT),uB:{value:Array.from({length:NBURST},()=>new THREE.Vector4(0,0,0,0))}});
+
+/* the source: pigment piled higher than the film pushes outward. r = source, g = 1 where there is liquid. */
+M.src=mat(`uniform sampler2D uDye; uniform vec2 uTx; uniform float uAsp,uKap,uHref;
+${NOISE}${SOL}
+void main(){ vec2 o=uTx*.5; float h=(texture2D(uDye,vUv+o).a+texture2D(uDye,vUv-o).a+texture2D(uDye,vUv+vec2(o.x,-o.y)).a+texture2D(uDye,vUv+vec2(-o.x,o.y)).a)*.25;
+  float mth=vUv.x*6.2831853; float mob=.3+1.4*fb(vec2(cos(mth)*2.+vUv.y*5.,sin(mth)*2.+3.1));   /* uneven liquid: a burst leans, it is never a clean circle */
+  float fluid=1.-sol(vUv);
+  gl_FragColor=vec4(min(uKap*max(h-uHref,0.)*mob,45.)*fluid,fluid,0.,1.); }`,{...W,uDye:tx(),uTx:S.uTx,uAsp:S.uAsp,uKap:fl(KAP),uHref:fl(HREF)});
+
+/* divergence of the velocity, minus the source (uSrcOn = 0 gives the plain divergence). Nothing flows through a wall: at a wall the flow towards it is mirrored.
+   In a closed shape a bead has nowhere to push the rest to, so the average source is taken off everywhere: the whole pool is squeezed a little to make room. */
+M.div=mat(`uniform sampler2D uV,uSrc,uMean; uniform vec2 uTx; uniform float uDx,uSrcOn;
+${SOL}
+void main(){ vec2 c=texture2D(uV,vUv).xy; vec2 l=vUv-vec2(uTx.x,0.), r=vUv+vec2(uTx.x,0.), b=vUv-vec2(0.,uTx.y), t=vUv+vec2(0.,uTx.y);
+  float L=sol(l)>.5?-c.x:texture2D(uV,l).x, R=sol(r)>.5?-c.x:texture2D(uV,r).x, B=sol(b)>.5?-c.y:texture2D(uV,b).y, T=sol(t)>.5?-c.y:texture2D(uV,t).y;
+  float d=(R-L+T-B)*.5/uDx;
+  if(uSrcOn>0.){ d-=texture2D(uSrc,vUv).x; if(uClosed>.5){ vec4 mean=texture2D(uMean,vec2(.5)); d+=mean.x/max(mean.y,1e-3); } }
+  gl_FragColor=vec4(d*(1.-sol(vUv)),0.,0.,1.); }`,{...W,uV:tx(),uSrc:tx(),uMean:tx(),uTx:S.uTx,uDx:S.uDx,uSrcOn:fl(1)});
+/* the average of the source over the whole picture, in two plain steps: down to 64 x 64, then to a single texel. Only used for closed shapes. */
+M.red1=mat(`uniform sampler2D uT; void main(){ vec4 a=vec4(0.); for(int i=0;i<4;i++){ for(int j=0;j<4;j++){ a+=texture2D(uT,vUv+(vec2(float(i),float(j))-1.5)/256.); } } gl_FragColor=a/16.; }`,{uT:tx()});
+M.red2=mat(`uniform sampler2D uT; void main(){ vec4 a=vec4(0.); for(int i=0;i<64;i++){ for(int j=0;j<64;j++){ a+=texture2D(uT,(vec2(float(i),float(j))+.5)/64.); } } gl_FragColor=a/4096.; }`,{uT:tx()});
+
+/* pressure, one Jacobi sweep. A wall pushes back exactly as hard as it is pushed (its pressure is taken as the cell's own).
+   With no mask shape the pressure outside the picture is zero: liquid may leave at the edges. */
+const PR=`float pr(vec2 uv,float pc){ if(sol(uv)>.5) return pc; return texture2D(uP,uv).x; }
+`;
+M.pres=mat(`uniform sampler2D uP,uD; uniform vec2 uTx; uniform float uDx;
+${SOL}${PR}
+void main(){ float pc=texture2D(uP,vUv).x; float s=pr(vUv-vec2(uTx.x,0.),pc)+pr(vUv+vec2(uTx.x,0.),pc)+pr(vUv-vec2(0.,uTx.y),pc)+pr(vUv+vec2(0.,uTx.y),pc);
+  gl_FragColor=vec4((s-uDx*uDx*texture2D(uD,vUv).x)*.25*.9995,0.,0.,1.); }`,{...W,uP:tx(),uD:tx(),uTx:S.uTx,uDx:S.uDx});
+
+M.grad=mat(`uniform sampler2D uP,uV; uniform vec2 uTx; uniform float uDx;
+${SOL}${PR}
+void main(){ vec2 v=texture2D(uV,vUv).xy; float pc=texture2D(uP,vUv).x;
+  v-=vec2(pr(vUv+vec2(uTx.x,0.),pc)-pr(vUv-vec2(uTx.x,0.),pc),pr(vUv+vec2(0.,uTx.y),pc)-pr(vUv-vec2(0.,uTx.y),pc))*.5/uDx;
+  if(uWalls>.5){ vec2 nrm=vec2(texture2D(uSolid,vUv+vec2(uTx.x,0.)).r-texture2D(uSolid,vUv-vec2(uTx.x,0.)).r,texture2D(uSolid,vUv+vec2(0.,uTx.y)).r-texture2D(uSolid,vUv-vec2(0.,uTx.y)).r);
+    float nl=length(nrm); if(nl>.05){ nrm/=nl; v-=nrm*max(dot(v,nrm),0.); } }   /* next to a wall: take off the part of the flow that points into it */
+  if(!(abs(v.x)+abs(v.y)<40.)) v=vec2(0.);   /* a broken value (not a number) must not spread through the liquid and stay */
+  gl_FragColor=vec4(v*(1.-sol(vUv)),0.,1.); }`,{...W,uP:tx(),uV:tx(),uTx:S.uTx,uDx:S.uDx});
+
+M.advV=mat(`uniform sampler2D uV; uniform float uAsp,uDt;
+${SOL}
+void main(){ vec2 v=texture2D(uV,vUv).xy; gl_FragColor=vec4(texture2D(uV,vUv-uDt*v/vec2(uAsp,1.)).xy*(1.-sol(vUv)),0.,1.); }`,{...W,uV:tx(),uAsp:S.uAsp,uDt:S.uDt});
+
+/* the dye is carried by the flow. Where the flow spreads (positive divergence) the pigment thins by the same amount, so none is made or lost.
+   Everything in this pass is smooth: the ragged edge comes from the flow itself, never from a texture laid on the colour. */
+M.advD=mat(`uniform sampler2D uV,uDye,uDiv; uniform float uAsp,uDt,uFade,uMix; uniform vec2 uDTx,uTx; uniform vec4 uThin;
+${SOL}
+/* a sharper way to read the film between texels than the plain blend (which blurs a little every step and, over seconds, wipes out fine bands) */
+vec4 catrom(sampler2D t,vec2 uv,vec2 sz){ vec2 sp=uv*sz, t1=floor(sp-.5)+.5, f=sp-t1;
+  vec2 w0=f*(-.5+f*(1.-.5*f)), w1=1.+f*f*(-2.5+1.5*f), w2=f*(.5+f*(2.-1.5*f)), w3=f*f*(-.5+.5*f), w12=w1+w2, t0=(t1-1.)/sz, t3=(t1+2.)/sz, t12=(t1+w2/w12)/sz;
+  return texture2D(t,vec2(t0.x,t0.y))*w0.x*w0.y+texture2D(t,vec2(t12.x,t0.y))*w12.x*w0.y+texture2D(t,vec2(t3.x,t0.y))*w3.x*w0.y
+    +texture2D(t,vec2(t0.x,t12.y))*w0.x*w12.y+texture2D(t,vec2(t12.x,t12.y))*w12.x*w12.y+texture2D(t,vec2(t3.x,t12.y))*w3.x*w12.y
+    +texture2D(t,vec2(t0.x,t3.y))*w0.x*w3.y+texture2D(t,vec2(t12.x,t3.y))*w12.x*w3.y+texture2D(t,vec2(t3.x,t3.y))*w3.x*w3.y; }
+void main(){ vec2 v=texture2D(uV,vUv).xy;
+  float sp=length(v); vec2 c=vUv-uDt*v/vec2(uAsp,1.);   /* a plain, smooth carry. No fine noise here: it left a scratchy texture in the colour (owner rejected it twice) */
+  vec4 d=catrom(uDye,c,1./uDTx);
+  { vec2 tp=(floor(c/uDTx-.5)+.5)*uDTx; vec4 q0=texture2D(uDye,tp), q1=texture2D(uDye,tp+vec2(uDTx.x,0.)), q2=texture2D(uDye,tp+vec2(0.,uDTx.y)), q3=texture2D(uDye,tp+uDTx);
+    d=clamp(d,min(min(q0,q1),min(q2,q3)),max(max(q0,q1),max(q2,q3))); }   /* never outside what the four texels around it hold: sharp, but no false ripples */
+  /* moving liquid mixes with what it passes over: a little blur that grows with speed and is nothing at rest. This is the stain. */
+  vec2 o=uDTx*2.5; vec4 m=(texture2D(uDye,c+vec2(o.x,0.))+texture2D(uDye,c-vec2(o.x,0.))+texture2D(uDye,c+vec2(0.,o.y))+texture2D(uDye,c-vec2(0.,o.y)))*.25;
+  d=mix(d,m,min(.4,sp*uMix));
+  float dv=texture2D(uDiv,vUv).x; d*=mix(vec4(1.),vec4(clamp(1./(1.+uDt*dv),.6,1.5)*uFade),uThin);   /* only thickness thins and fades; which-paint and layer number are just carried */
+  if(!(d.a>=0.&&d.a<1e4)) d=vec4(0.);
+  /* close to a wall and under it, the colour is a smooth continuation of the liquid just outside (looked up a cell and a half out along the wall's normal).
+     The flow is worked out on a coarser grid than the colour; without this the strip between the two grids kept stale colour and showed as steps along the edge. */
+  if(uWalls>.5){ float sv=texture2D(uSolid,vUv).r;
+    if(sv>.3){ vec2 e=uTx*.6; vec2 nrm=vec2(texture2D(uSolid,vUv+vec2(e.x,0.)).r-texture2D(uSolid,vUv-vec2(e.x,0.)).r,texture2D(uSolid,vUv+vec2(0.,e.y)).r-texture2D(uSolid,vUv-vec2(0.,e.y)).r);
+      float nl=length(nrm);
+      if(nl>.02){ vec2 q=vUv-nrm/nl*(1.6+2.4*(sv-.3))*uTx.y/vec2(uAsp,1.); d=texture2D(uDye,q); }
+      else d=texture2D(uDye,vUv); } }
+  gl_FragColor=max(d,0.); }`,{...W,uTx:S.uTx,uV:tx(),uDye:tx(),uDiv:tx(),uAsp:S.uAsp,uDt:S.uDt,uFade:fl(1),uMix:fl(MIX),uDTx:v2(),uThin:{value:new THREE.Vector4(0,0,0,1)}});
+
+/* pour paint. Three textures get the same footprint:
+   uMode 0: which-paint channels are replaced by uVal inside the footprint (new paint covers what was there);
+   uMode 1: the layer number (r) is set to rings counted outward from the centre, and thickness (a) is added. */
+M.splat=mat(`uniform sampler2D uDye; uniform float uAsp,uR,uAmt,uSoft,uSeed,uMode,uS0,uRings,uXs; uniform vec2 uP; uniform vec4 uVal;
+${NOISE}${SOL}
+void main(){ vec2 p=vUv*vec2(uAsp,1.), d=p-uP; d.x=mod(d.x+uAsp*.5,uAsp)-uAsp*.5;   /* the short way round */
+  p=uP+d; d.x*=uXs;   /* nearer a pole the picture is squeezed sideways on the globe, so the footprint is stretched to stay round there */
+  float th=atan(d.y,d.x);
+  float rr=uR*(1.+.14*(vn(vec2(th*1.6+uSeed,uSeed))-.5)+.25*uSoft*(fb(p*3.+uSeed)-.5));
+  float x=length(d)/rr, fl=1.-sol(vUv);
+  float cover=smoothstep(1.,1.-min(uSoft,.12),x)*fl, pile=max(smoothstep(1.,1.-uSoft,x)*(1.-.25*x*x*(1.-uSoft)),0.)*fl;
+  vec4 o=texture2D(uDye,vUv);
+  if(uMode<.5) o=mix(o,uVal,cover);
+  else if(uMode<1.5){ float sc=texture2D(uDye,uP/vec2(uAsp,1.)).r; o.r=mix(o.r,sc+uS0+uRings*x,cover); o.a+=uAmt*pile; }
+  /* 2: a fresh film everywhere: thin at the top, thick at the bottom, gently uneven (joined up round the globe) */
+  else if(uMode<2.5){ float t2=vUv.x*6.2831853; o=vec4((1.-vUv.y)*uRings+1.+uS0*(fb(vec2(cos(t2)*1.6+vUv.y*3.,sin(t2)*1.6+uSeed))-.5),0.,0.,.3); }
+  /* 3: a small drop: its film is thicker (or, with a negative amount, thinner), and it is piled up (a), which is what makes it push outward and spread */
+  else { o.r=max(o.r+uAmt*pile,0.); o.a+=uRings*pile; }
+  gl_FragColor=o; }`,{...W,uDye:tx(),uAsp:S.uAsp,uR:fl(.03),uAmt:fl(1),uSoft:fl(.2),uSeed:fl(0),uMode:fl(0),uS0:fl(0),uRings:fl(5),uXs:fl(1),uP:v2(),uVal:{value:new THREE.Vector4()}});
+
+/* a finger in the liquid: along the stroke from uA to uB the liquid is taken along at the finger's speed, fading out over a fingertip's width */
+M.stir=mat(`uniform sampler2D uV; uniform float uAsp,uR,uXs; uniform vec2 uA,uB,uVel;
+void main(){ vec2 v=texture2D(uV,vUv).xy, pa=vUv*vec2(uAsp,1.)-uA, ab=uB-uA; pa.x=mod(pa.x+uAsp*.5,uAsp)-uAsp*.5; float t=clamp(dot(pa,ab)/max(dot(ab,ab),1e-8),0.,1.); vec2 d=pa-ab*t; d.x*=uXs;
+  gl_FragColor=vec4(mix(v,uVel,.85*exp(-dot(d,d)/(uR*uR))),0.,1.); }`,{uV:tx(),uAsp:S.uAsp,uR:fl(.03),uXs:fl(1),uA:v2(),uB:v2(),uVel:v2()});
+
+M.film=mat(`uniform sampler2D uDye;\n${FILM}void main(){ gl_FragColor=vec4(filmCol(bandT(uD0+(texture2D(uDye,vUv).r+spotv(vUv))*uDk),1.),1.); }`,{...FU,uDye:tx()});
+M.film.extensions={derivatives:true};
+
+M.copy=mat(`uniform sampler2D uT; void main(){ gl_FragColor=texture2D(uT,vUv); }`,{uT:tx()});
+
+/* to the screen. Flat colour: no relief, no highlight, no texture (owner: a bevel looks cheap). */
+M.show=mat(`uniform sampler2D uDye,uSolid; uniform vec2 uC,uVw; uniform vec3 uBase; uniform float uGlow,uWalls;
+/* lit from underneath, like ink on a light table: the light is the liquid's own colour made bright, and pigment filters it.
+   Thin pigment lets a lot through and glows; thick pigment is deep and saturated. The light is even: no spots. */
+vec3 lit(vec2 uv){ vec4 d=texture2D(uDye,uv); vec3 ab=d.rgb/max(d.a,1e-3);
+  float am=1.-exp(-1.3*d.a);
+  vec3 L=mix(uBase/max(max(uBase.r,max(uBase.g,uBase.b)),.05),vec3(1.),.22)*1.2;
+  return L*exp(-ab*(1.75*am)); }
+float wall(vec2 uv){ float sv=texture2D(uSolid,uv).r, fw=max(fwidth(sv)*.8,.004); return uWalls*smoothstep(.42-fw,.42+fw,sv); }
+float wallSoft(vec2 uv){ return uWalls*smoothstep(.3,.5,texture2D(uSolid,uv).r); }
+void main(){ vec2 uv=uC+(vUv-.5)*uVw; vec3 c0=lit(uv), c=c0;
+  /* light spreads a little inside the liquid: a soft halo of the same colours. A sample that lands on a wall counts as the colour right here,
+     otherwise every sample would print its own faint copy of the wall's edge into the liquid (ghost shapes). */
+  vec3 g=vec3(0.); float a=0.;
+  for(int i=0;i<12;i++){ a+=2.39996; float r=sqrt((float(i)+.5)/12.); vec2 q=uv+vec2(cos(a),sin(a))*r*uVw.y*.03; g+=mix(lit(q),c0,wallSoft(q)); }
+  c=c*(1.-.3*uGlow)+g/12.*(.62*uGlow);
+  /* a wall blocks the light from below: one flat dark tone with a clean edge, drawn a hair wider than the wall the liquid feels so no thin bright seam shows */
+  c=mix(c,uBase*.12+vec3(.012,.01,.02),wall(uv));
+  vec2 w=vUv-.5; c*=1.-.3*dot(w,w);
+  c/=max(1.,max(c.r,max(c.g,c.b)));
+  gl_FragColor=vec4(c,1.); }`,{uSolid:S.uSolid,uWalls:S.uWalls,uDye:tx(),uC:v2(),uVw:v2(),uBase:{value:new THREE.Vector3()},uGlow:fl(1)});
+
+/* the picture. At each pixel: the strongest paint wins outright (and the runner-up only softens the one-pixel edge between them).
+   Its colour depends on which layer the pixel is in: layer number times the Lines control, cut into bands. Each band has its own shade. */
+M.paint=mat(`uniform sampler2D uWA,uWB,uDye,uSolid,uH; uniform vec2 uC,uVw,uHTx; uniform vec3 uPig[8]; uniform float uLines,uWalls,uNP,uWet,uBump,uGloss,uAspS,uCrease,uVig;
+/* a studio light seen in the wet surface: soft-edged, so a highlight has a shape and a falloff, never a pin-point */
+float box(vec2 q,vec2 c,vec2 hs,float sft){ vec2 d=abs(q-c)-hs; return 1.-smoothstep(0.,sft,max(d.x,d.y)); }
+float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
+float wall(vec2 uv){ float sv=texture2D(uSolid,uv).r, fw=max(fwidth(sv)*.8,.004); return uWalls*smoothstep(.42-fw,.42+fw,sv); }
+vec3 pigOf(float i){ vec3 c=uPig[0]; for(int k=1;k<8;k++){ if(abs(float(k)-i)<.5) c=uPig[k]; } return c; }
+/* the shade of paint i in layer b: about a third of layers are the plain paint, a third are tints towards white, a fifth are deeper,
+   and the rest are thin streaks of a neighbouring paint */
+vec3 band(float i,float b){ vec3 p=pigOf(i); float r=h1(b*1.37+i*17.3), r2=h1(b*2.11+i*5.9+3.);
+  if(r<.38) return p;
+  if(r<.70) return mix(p,vec3(1.),.14+.42*r2);
+  if(r<.94) return pow(p,vec3(1.3))*(.72+.2*r2);
+  return mix(p,pigOf(mod(i+1.+floor(r2*2.99),uNP)),.78); }
+vec3 layer(float i,float t,float aa){ float tw=t+.3*sin(t*1.7+i)+.12*sin(t*4.3+i*2.); float b=floor(tw), f=tw-b;   /* uneven layer widths */
+  return mix(band(i,b-1.),band(i,b),smoothstep(0.,max(aa*1.6,.003),f)); }
+#define TOP(w,k) if(w>w1){ w2=w1; i2=i1; w1=w; i1=k; } else if(w>w2){ w2=w; i2=k; }
+void main(){ vec2 uv=uC+(vUv-.5)*uVw; vec4 A=texture2D(uWA,uv), B=texture2D(uWB,uv);
+  float w1=-1.,w2=-1.,i1=0.,i2=0.;
+  TOP(A.r,0.) TOP(A.g,1.) TOP(A.b,2.) TOP(A.a,3.) TOP(B.r,4.) TOP(B.g,5.) TOP(B.b,6.) TOP(B.a,7.)
+  float t=texture2D(uDye,uv).r*uLines, aa=fwidth(t);
+  vec3 c1=layer(i1,t,aa), c2=layer(i2,t,aa);
+  float d=w1-w2; vec3 c=mix(c2,c1,.5+.5*clamp(d/(fwidth(d)*1.5+1e-5),0.,1.));
+  if(uWet>.5){ vec2 o=uHTx*1.5; vec4 hc=texture2D(uH,uv);
+    vec2 g=vec2(texture2D(uH,uv+vec2(o.x,0.)).r-texture2D(uH,uv-vec2(o.x,0.)).r,texture2D(uH,uv+vec2(0.,o.y)).r-texture2D(uH,uv-vec2(0.,o.y)).r)/(2.*o.y);
+    vec3 n=normalize(vec3(-g*uBump,1.));
+    /* body: a little lighter on slopes facing the light, a little darker facing away, and darker in the crease where two paints meet */
+    c*=(.72+.36*dot(n,normalize(vec3(-.35,.5,.79))))*mix(1.-uCrease,1.,smoothstep(0.,.45,hc.g));
+    /* gloss: the room mirrored in the surface. Two soft lights and a faint sheen from above. */
+    vec3 V=normalize(vec3((vUv-.5)*vec2(uAspS,1.)*.5,1.)), r=reflect(-V,n);
+    float E=1.5*box(r.xy,vec2(-.36,.46),vec2(.2,.13),.12)+.6*box(r.xy,vec2(.52,-.18),vec2(.04,.3),.07)+.04+.07*smoothstep(-.6,.8,r.y);
+    c+=vec3(1.,.99,.97)*E*uGloss; }
+  c=mix(c,vec3(.07,.07,.09),wall(uv));
+  vec2 w=vUv-.5; c*=1.-uVig*dot(w,w);
+  gl_FragColor=vec4(c,1.); }`,{uVig:fl(0),uSolid:S.uSolid,uWalls:S.uWalls,uWA:tx(),uWB:tx(),uDye:tx(),uC:v2(),uVw:v2(),uPig:{value:Array.from({length:8},()=>new THREE.Vector3(.5,.5,.5))},uLines:fl(1),uNP:fl(NP),uH:tx(),uHTx:v2(),uWet:fl(1),uBump:fl(.011),uGloss:fl(0),uAspS:fl(1.6),uCrease:fl(.38)});
+M.paint.extensions={derivatives:true};
+
+/* ---- wet finish. The surface of the paint, as a height, from three things already in the simulation (no new texture):
+   1. each pool of paint is rounded: high inside, down to a crease where it meets the next paint. "How far inside" comes from blurring
+      each paint's own channel (M.blur, two directions, at half size): 1 deep inside, one half exactly on a border;
+   2. piles are higher where the paint is thicker;
+   3. each layer sits a hair higher or lower than the next, so layer lines catch the light. Faded out where lines are too fine to resolve. */
+M.blur=mat(`uniform sampler2D uT; uniform vec2 uDir;
+void main(){ vec4 a=texture2D(uT,vUv)*.19; a+=(texture2D(uT,vUv+uDir)+texture2D(uT,vUv-uDir))*.17; a+=(texture2D(uT,vUv+uDir*2.)+texture2D(uT,vUv-uDir*2.))*.12; a+=(texture2D(uT,vUv+uDir*3.)+texture2D(uT,vUv-uDir*3.))*.075; a+=(texture2D(uT,vUv+uDir*4.)+texture2D(uT,vUv-uDir*4.))*.04; gl_FragColor=a; }`,{uT:tx(),uDir:v2()});
+M.hgt=mat(`uniform sampler2D uWA,uWB,uBA,uBB,uDye; uniform float uLines;
+float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
+#define T1(w,k) if(w>w1){ w1=w; i1=k; }
+void main(){ vec4 A=texture2D(uWA,vUv), B=texture2D(uWB,vUv); float w1=-1., i1=0.;
+  T1(A.r,0.) T1(A.g,1.) T1(A.b,2.) T1(A.a,3.) T1(B.r,4.) T1(B.g,5.) T1(B.b,6.) T1(B.a,7.)
+  vec4 a2=texture2D(uBA,vUv), b2=texture2D(uBB,vUv);
+  float e=i1<.5?a2.r:i1<1.5?a2.g:i1<2.5?a2.b:i1<3.5?a2.a:i1<4.5?b2.r:i1<5.5?b2.g:i1<6.5?b2.b:b2.a;
+  float dome=pow(smoothstep(.5,.96,e),.75);
+  vec4 x=texture2D(uDye,vUv); float thick=1.-exp(-.5*x.a);
+  float t=x.r*uLines, tw=t+.3*sin(t*1.7+i1)+.12*sin(t*4.3+i1*2.), b=floor(tw), f=tw-b, fw=fwidth(tw);
+  float hv=mix(h1((b-1.)*3.1+i1*7.7),h1(b*3.1+i1*7.7),smoothstep(0.,max(fw*3.,.05),f));
+  float rel=(hv-.5)*(1.-smoothstep(.2,.55,fw));
+  gl_FragColor=vec4(dome*(.6+.4*thick)+.08*rel*dome,dome,0.,1.); }`,{uWA:tx(),uWB:tx(),uBA:tx(),uBB:tx(),uDye:tx(),uLines:fl(1)});
+M.hgt.extensions={derivatives:true};
+M.show.extensions={derivatives:true};   /* fwidth, for the wall's edge (built in on WebGL2, an extension on WebGL1) */
+
+/* ---------------- simulation state ---------------- */
+const red64=rt(64,64), red1=rt(1,1);
+let wa,wb;   /* which paint: channels 0-3 and 4-7 */
+let paintRT=null;   /* the finished paint picture, 2:1, wrapped round the globe */
+let bl=null, hT=null;   /* wet finish: blurred which-paint (half size) and the height */
+let DA=1, vel,pres,dye,curlT,divT,srcT, simW=0,simH=0,dyeW=0,dyeH=0, qual=3, stepN=0, simT=0;
+function sizes(s){ return DA>=1?[Math.round(s*DA),s]:[s,Math.round(s/DA)]; }
+function alloc(q,keep){ const [sv,sd]=QUAL[q-1], [w,h]=sizes(sv), [dw,dh]=sizes(sd);
+  const nv=pair(w,h), np=pair(w,h), nd=pair(dw,dh,true), nc=rt(w,h), ndv=rt(w,h), nwa=pair(dw,dh), nwb=pair(dw,dh);
+  if(keep&&vel){ M.copy.uniforms.uT.value=vel.a.texture; pass(M.copy,nv.a); M.copy.uniforms.uT.value=dye.a.texture; pass(M.copy,nd.a); M.copy.uniforms.uT.value=wa.a.texture; pass(M.copy,nwa.a); M.copy.uniforms.uT.value=wb.a.texture; pass(M.copy,nwb.a); }
+  else { renderer.setClearColor(0,0); for(const t of [nv.a,nv.b,np.a,np.b,nd.a,nd.b,nc,ndv,nwa.a,nwa.b,nwb.a,nwb.b]){ renderer.setRenderTarget(t); renderer.clear(); } }
+  if(vel){ vel.dispose(); pres.dispose(); dye.dispose(); curlT.dispose(); divT.dispose(); wa.dispose(); wb.dispose(); }
+  if(keep){ for(const t of [np.a,np.b,nc,ndv,nv.b,nd.b,nwa.b,nwb.b]){ renderer.setRenderTarget(t); renderer.setClearColor(0,0); renderer.clear(); } }
+  if(srcT) srcT.dispose();
+  srcT=rt(w,h);
+  if(bl){ bl.forEach(t=>t.dispose()); hT.dispose(); }
+  if(spotRT){ spotRT.dispose(); spotA.dispose(); spotB.dispose(); }
+  spotRT=new THREE.WebGLRenderTarget(dw,dh,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.RepeatWrapping,depthBuffer:false,stencilBuffer:false});
+  const sp=()=>{ const t=rt(NSP,NSP,true); t.texture.minFilter=t.texture.magFilter=THREE.NearestFilter; return t; }; spotA=sp(); spotB=sp();
+  if(paintRT) paintRT.dispose();
+  paintRT=new THREE.WebGLRenderTarget(dw,dh,{minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,wrapS:THREE.RepeatWrapping,wrapT:THREE.ClampToEdgeWrapping,depthBuffer:false,stencilBuffer:false}); paintRT.texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  const bw=Math.round(dw/2), bh=Math.round(dh/2); bl=[rt(bw,bh),rt(bw,bh),rt(bw,bh)]; hT=rt(dw,dh); M.paint.uniforms.uHTx.value.set(1/dw,1/dh);
+  wa=nwa; wb=nwb; vel=nv; pres=np; dye=nd; curlT=nc; divT=ndv; simW=w; simH=h; dyeW=dw; dyeH=dh; qual=q;
+  S.uTx.value.set(1/w,1/h); S.uDx.value=1/h; S.uAsp.value=DA; M.advD.uniforms.uDTx.value.set(1/dw,1/dh); }
+
+/* ---------------- shapes: the mask the liquid lives in, and the objects it runs into ---------------- */
+let maskKind='none', objKind='none', shapeText='FLOW', maskImg=null, objImg=null, maskData=null, mW=1, mH=1, fluidFrac=1;
+const UNIT={
+  circle:c=>c.arc(0,0,1,0,7),
+  heart:c=>{ c.moveTo(0,.92); c.bezierCurveTo(-1.45,.05,-.95,-1.12,0,-.42); c.bezierCurveTo(.95,-1.12,1.45,.05,0,.92); },
+  star:c=>{ for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, r=i%2?.46:1.08; c.lineTo(Math.cos(a)*r,Math.sin(a)*r); } c.closePath(); },
+  hexagon:c=>{ for(let i=0;i<6;i++){ const a=i*Math.PI/3; c.lineTo(Math.cos(a)*1.05,Math.sin(a)*1.05); } c.closePath(); },
+  triangle:c=>{ for(let i=0;i<3;i++){ const a=-Math.PI/2+i*Math.PI*2/3; c.lineTo(Math.cos(a)*1.15,Math.sin(a)*1.15+.15); } c.closePath(); },
+  blob:c=>{ const R=[1,.78,1.06,.84,.98,.74,1.04,.88,.95,.8], n=R.length, P=i=>{ const a=i/n*Math.PI*2; return [Math.cos(a)*R[i%n],Math.sin(a)*R[i%n]]; };
+    let [x0,y0]=P(0),[x1,y1]=P(1); c.moveTo((x0+x1)/2,(y0+y1)/2); for(let i=1;i<=n;i++){ const [a,b]=P(i%n),[d,e]=P((i+1)%n); c.quadraticCurveTo(a,b,(a+d)/2,(b+e)/2); } c.closePath(); }
+};
+/* an uploaded picture as a shape: its transparency if it has any, otherwise its dark parts (its light parts if the corners are dark). Returned as a canvas filled with one colour. */
+function imgShape(img,col){ const iw=img.naturalWidth||img.width||512, ih=img.naturalHeight||img.height||512;   /* an SVG with no size of its own reports none in some browsers */
+  const m=1024, k=Math.min(m/iw,m/ih), w=Math.max(1,Math.round(iw*k)), h=Math.max(1,Math.round(ih*k));
+  const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d'); x.drawImage(img,0,0,w,h); const d=x.getImageData(0,0,w,h), p=d.data;
+  let clear=0; for(let i=3;i<p.length;i+=4) if(p[i]<200) clear++;
+  const useA=clear>p.length/4*.01, lum=i=>(p[i]*.3+p[i+1]*.59+p[i+2]*.11)/255, cs=[0,(w-1)*4,(h-1)*w*4,(h*w-1)*4], light=cs.reduce((a,i)=>a+lum(i),0)/4<.5;
+  const v=col==='#fff'?255:0;
+  const on=new Uint8Array(w*h); let cnt=0; for(let i=0,k2=0;i<p.length;i+=4,k2++){ const a=useA?p[i+3]:(light?lum(i):1-lum(i))*255; if(a>127){ on[k2]=1; cnt++; } }
+  /* a thin outline (line art) is not a shape yet: take everything the outline encloses. Found by flooding in from the picture's border; what the flood cannot reach is inside. */
+  if(cnt<w*h*.1){ const out=new Uint8Array(w*h), st=[]; const push=(X,Y)=>{ if(X<0||Y<0||X>=w||Y>=h) return; const q=Y*w+X; if(on[q]||out[q]) return; out[q]=1; st.push(q); };
+    for(let X=0;X<w;X++){ push(X,0); push(X,h-1); } for(let Y=0;Y<h;Y++){ push(0,Y); push(w-1,Y); }
+    while(st.length){ const q=st.pop(), X=q%w, Y=(q-X)/w; push(X+1,Y); push(X-1,Y); push(X,Y+1); push(X,Y-1); }
+    for(let q=0;q<w*h;q++) on[q]=out[q]?0:1; }
+  for(let i=0,k2=0;i<p.length;i+=4,k2++){ p[i]=p[i+1]=p[i+2]=v; p[i+3]=on[k2]?255:0; }
+  x.putImageData(d,0,0); return c; }
+/* draw one shape, centred at cx, cy (canvas pixels), about r pixels in radius */
+function drawShape(c,kind,img,col,cx,cy,r,wide){ c.save(); c.translate(cx,cy); c.fillStyle=col;
+  if(kind==='text'){ const t=(shapeText||'FLOW').slice(0,14); c.font='900 100px "Arial Black","Helvetica Neue",Impact,system-ui,sans-serif'; c.textAlign='center'; c.textBaseline='middle';
+    const tw=Math.max(c.measureText(t).width,10), k=Math.min(wide/tw,r*2.2/100); c.scale(k,k); c.fillText(t,0,6); }
+  else if(kind==='image'&&img){ const sc=imgShape(img,col), k=Math.min(wide/sc.width,r*2/sc.height); c.imageSmoothingEnabled=true; c.drawImage(sc,-sc.width*k/2,-sc.height*k/2,sc.width*k,sc.height*k); }
+  else { c.scale(r,r); c.beginPath(); (UNIT[kind]||UNIT.circle)(c); c.fill(); }
+  c.restore(); }
+const binCv=document.createElement('canvas');
+function buildMask(){ const hh=innerWidth<700?960:1440, ww=Math.round(hh*DA); binCv.width=ww; binCv.height=hh; maskCv.width=ww; maskCv.height=hh; mW=ww; mH=hh; const c=binCv.getContext('2d');
+  c.fillStyle='#000'; c.fillRect(0,0,ww,hh); const m=Math.min(ww,hh);
+  if(maskKind!=='none'){ c.fillStyle='#fff'; c.fillRect(0,0,ww,hh); drawShape(c,maskKind,maskImg,'#000',ww/2,hh*.47,m*.4,ww*.9); }
+  if(objKind==='pair'){ drawShape(c,'circle',null,'#fff',ww*.5-m*.2,hh*.5,m*.1,m); drawShape(c,'star',null,'#fff',ww*.5+m*.2,hh*.5,m*.11,m); }
+  else if(objKind!=='none') drawShape(c,objKind,objImg,'#fff',ww/2,hh/2,m*(maskKind==='none'?.17:.12),ww*(maskKind==='none'?.5:.3));
+  /* soften: 36 faint copies spread over about 12 pixels. A hard edge sampled by the GPU comes out as steps (jagged); a slope does not. */
+  const o=maskCv.getContext('2d',{willReadFrequently:true}); o.globalCompositeOperation='source-over'; o.globalAlpha=1; o.fillStyle='#000'; o.fillRect(0,0,ww,hh);
+  o.globalCompositeOperation='lighter'; o.globalAlpha=1/36; const sp=hh/1440*2.2; for(let i=0;i<6;i++) for(let j=0;j<6;j++) o.drawImage(binCv,(i-2.5)*sp,(j-2.5)*sp);
+  o.globalCompositeOperation='source-over'; o.globalAlpha=1;
+  maskData=o.getImageData(0,0,ww,hh).data; let nf=0; for(let i=0;i<maskData.length;i+=64) if(maskData[i]<128) nf++; fluidFrac=Math.max(.05,nf/(maskData.length/64)); S.uClosed.value=maskKind==='none'?0:1; S.uWalls.value=(maskKind==='none'&&objKind==='none')?0:1; maskTex.dispose(); maskTex.needsUpdate=true; }
+const solidAt=(x,y)=>{ const px=Math.round(x/DA*(mW-1)), py=Math.round((1-y)*(mH-1)); if(px<0||py<0||px>=mW||py>=mH) return true; return maskData[(py*mW+px)*4]>120; };
+/* is there room for a bead here: liquid at the point and a little way round it */
+const roomAt=(x,y)=>{ for(let i=0;i<7;i++){ const a=i*1.0472, r=i===6?0:.035; if(solidAt(x+Math.cos(a)*r,y+Math.sin(a)*r)) return false; } return true; };
+function setShapes(mk,ok){ if(mk!=null) maskKind=mk; if(ok!=null) objKind=ok; buildMask();
+  /* a mask that leaves almost no liquid shows as a black screen: say so instead of leaving it unexplained */
+  $('#tip').textContent=fluidFrac<.03?'This shape leaves almost no room for liquid, so the screen is dark. Pick another, or set Mask to none.':'Click: bead. Drag: stir. Shift-drag: pan. Scroll: zoom.';
+  reset(); $('#msk').value=maskKind; $('#obj').value=objKind; }
+
+/* pour paint number ci: r = radius, amt = thickness added, soft = how soft the pile's edge is, rings = layers from centre to rim */
+function splat(x,y,r,amt,ci,soft,seed,rings){ const u=M.splat.uniforms; u.uP.value.set(x,y); u.uXs.value=r>1?1:Math.max(.3,Math.cos((y-.5)*Math.PI)); u.uR.value=r; u.uAmt.value=amt; u.uSoft.value=soft; u.uSeed.value=seed;
+  u.uMode.value=0; u.uVal.value.set(ci===0?1:0,ci===1?1:0,ci===2?1:0,ci===3?1:0); u.uDye.value=wa.a.texture; pass(M.splat,wa.b); wa.swap();
+  u.uVal.value.set(ci===4?1:0,ci===5?1:0,ci===6?1:0,ci===7?1:0); u.uDye.value=wb.a.texture; pass(M.splat,wb.b); wb.swap();
+  u.uMode.value=1; u.uS0.value=(Math.random()-.5)*3; u.uRings.value=rings; u.uDye.value=dye.a.texture; pass(M.splat,dye.b); dye.swap(); }
+
+const NSP=16;   /* 16 x 16 = 256 small circles */
+let spotA=null, spotB=null, spotRT=null;
+M.spotStep=mat(`uniform sampler2D uPos,uV; uniform float uAsp,uDt;
+void main(){ vec4 p=texture2D(uPos,vUv); p.xy+=uDt*texture2D(uV,p.xy).xy/vec2(uAsp,1.); p.x=fract(p.x); p.y=clamp(p.y,.04,.96); gl_FragColor=p; }`,{uPos:tx(),uV:tx(),uAsp:S.uAsp,uDt:S.uDt});
+const spotGeo=new THREE.BufferGeometry(); { const n=NSP*NSP, ref=new Float32Array(n*2); for(let i=0;i<n;i++){ ref[i*2]=((i%NSP)+.5)/NSP; ref[i*2+1]=(Math.floor(i/NSP)+.5)/NSP; }
+  spotGeo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3)); spotGeo.setAttribute('ref',new THREE.BufferAttribute(ref,2)); }
+const spotMat=new THREE.ShaderMaterial({uniforms:{uPos:tx(),uOff:fl(0),uH:fl(768)},blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false,
+  vertexShader:`attribute vec2 ref; uniform sampler2D uPos; uniform float uOff,uH; varying float vA;
+void main(){ vec4 p=texture2D(uPos,ref); vA=p.w; gl_Position=vec4((p.x+uOff)*2.-1.,p.y*2.-1.,0.,1.); gl_PointSize=max(p.z*uH*2.,2.); }`,
+  fragmentShader:`precision highp float; varying float vA; void main(){ float r=length(gl_PointCoord-.5)*2.; if(r>1.) discard; float b=(1.-r*r); b*=b; gl_FragColor=vec4(max(vA,0.)*b,max(-vA,0.)*b,0.,1.); }`});
+const spotPts=new THREE.Points(spotGeo,spotMat); spotPts.frustumCulled=false; const spotScene=new THREE.Scene(); spotScene.add(spotPts);
+function seedSpots(){ const n=NSP*NSP, d=new Float32Array(n*4); for(let i=0;i<n;i++){ d[i*4]=Math.random(); d[i*4+1]=.06+.88*Math.random(); const big=Math.random()<.18; d[i*4+2]=big?.009+.012*Math.random():.0025+.005*Math.random(); d[i*4+3]=(Math.random()<.5?-1:1)*(.45+.55*Math.random()); }
+  const t=new THREE.DataTexture(d,NSP,NSP,THREE.RGBAFormat,THREE.FloatType); t.minFilter=t.magFilter=THREE.NearestFilter; t.needsUpdate=true;
+  M.copy.uniforms.uT.value=t; pass(M.copy,spotA); t.dispose(); }
+function drawSpots(){ spotMat.uniforms.uPos.value=spotA.texture; spotMat.uniforms.uH.value=spotRT.height; renderer.setRenderTarget(spotRT); renderer.setClearColor(0,1); renderer.clear(); renderer.autoClear=false;
+  for(const o of [0,-1,1]){ spotMat.uniforms.uOff.value=o; renderer.render(spotScene,cam); }   /* three times, so a circle on the wrap-round join is whole */
+  renderer.autoClear=true; FU.uSpots.value=spotRT.texture; }
+const bursts=[];   /* recent beads: {x,y,seed,t} */
+/* a bead: a small, tall pile of one pigment. x, y in domain units (y 0..1, x 0..DA). str about 0.5 to 1.5. */
+/* touch the film: a small drop lands, thicker or thinner than the film in turn. It is not painted on as a patch: it arrives as a tight pile,
+   and the pile pushes the film outward until it has levelled (the same push that spreads a bead of paint), so it grows from a dot, leaning and
+   shoving the bands around it aside. Then it sinks or rises like any other part of the film. */
+function burst(x,y,str,ci){ x=((x%DA)+DA)%DA; y=clamp(y,.07,.93); str=str==null?1:str; const sign=ci!=null?ci:(pigN++%2?-1:1);
+  const u=M.splat.uniforms; u.uMode.value=3; u.uP.value.set(x,y); u.uR.value=.017; u.uSoft.value=.55; u.uSeed.value=Math.random()*90; u.uAmt.value=sign*(4.5+3*Math.random()); u.uRings.value=17*str; u.uXs.value=Math.max(.3,Math.cos((y-.5)*Math.PI));
+  u.uDye.value=dye.a.texture; pass(M.splat,dye.b); dye.swap(); return sign; }
+
+/* start: the whole surface is covered. One paint everywhere, then broad pools of the others on top, each with its own rings. */
+function seedPools(){ const u=M.splat.uniforms; u.uMode.value=2; u.uRings.value=STRAT; u.uS0.value=4; u.uSeed.value=Math.random()*40; u.uXs.value=1; u.uP.value.set(1,.5); u.uDye.value=dye.a.texture; pass(M.splat,dye.b); dye.swap();
+  for(let i=0;i<7;i++) burst(Math.random()*DA,.15+.7*Math.random(),.8); }
+function reset(){ alloc(qual,false); bursts.length=0; seedSpots(); seedPools(); }
+
+/* auto drops: beads on their own clock (simulation time), in turn near the centre, where they pile into each other and blend, and down the two sides */
+let auto=true, nextAuto=.9, autoN=0;
+const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
+function autoDrop(){ burst(Math.random()*DA,.15+.7*Math.random(),.5+.5*Math.random()); nextAuto=simT+2.2+2.6*Math.random(); }
+function step(){ const dt=DT; simT+=dt; stepN++; S.uTime.value=simT; let u;
+  if(auto&&simT>=nextAuto) autoDrop();
+  if(cyc&&simT>=nextPal){ setPal(pal+1); nextPal=simT+PAL_EVERY; }
+  M.curl.uniforms.uV.value=vel.a.texture; pass(M.curl,curlT);
+  u=M.force.uniforms; u.uV.value=vel.a.texture; u.uCurl.value=curlT.texture; u.uDye.value=dye.a.texture;
+  for(let i=0;i<NBURST;i++){ const b=bursts[i]; if(b) u.uB.value[i].set(b.x,b.y,b.seed,Math.exp(-(simT-b.t)/.9)); else u.uB.value[i].set(0,0,0,0); }
+  pass(M.force,vel.b); vel.swap();
+  M.src.uniforms.uDye.value=dye.a.texture; pass(M.src,srcT);
+  if(S.uClosed.value>.5){ M.red1.uniforms.uT.value=srcT.texture; pass(M.red1,red64); M.red2.uniforms.uT.value=red64.texture; pass(M.red2,red1); }
+  u=M.div.uniforms; u.uV.value=vel.a.texture; u.uSrc.value=srcT.texture; u.uMean.value=red1.texture; u.uSrcOn.value=1; pass(M.div,divT);
+  u=M.pres.uniforms; u.uD.value=divT.texture; for(let i=0;i<ITER;i++){ u.uP.value=pres.a.texture; pass(M.pres,pres.b); pres.swap(); }
+  u=M.grad.uniforms; u.uP.value=pres.a.texture; u.uV.value=vel.a.texture; pass(M.grad,vel.b); vel.swap();
+  u=M.div.uniforms; u.uV.value=vel.a.texture; u.uSrcOn.value=0; pass(M.div,divT);   /* what the flow really does, for thinning */
+  u=M.advD.uniforms; u.uV.value=vel.a.texture; u.uDye.value=dye.a.texture; u.uDiv.value=divT.texture;
+  u.uFade.value=(stepN%64===0)?1-64*dt*(auto?Math.min(.12,FADE_AUTO/fluidFrac):FADE):1;   /* a small shape fills up sooner, so it clears faster */   /* in steps big enough to survive half-float rounding */
+  u.uThin.value.set(0,0,0,1); pass(M.advD,dye.b); dye.swap();   /* the pile (a) thins as it spreads; the film's thickness (r) is only carried */
+  M.advV.uniforms.uV.value=vel.a.texture; pass(M.advV,vel.b); vel.swap();
+  { const q=M.spotStep.uniforms; q.uPos.value=spotA.texture; q.uV.value=vel.a.texture; pass(M.spotStep,spotB); const t=spotA; spotA=spotB; spotB=t; } }
+
+/* ---------------- the room: a globe that gives off light, its halo, and the floor it lights ---------------- */
+const view={yaw:.5,pitch:.16,dist:4.6,yawT:.5,pitchT:.16,distT:4.6,fov:34,fovT:34,inside:false,outDist:4.6}; let SA=1;
+function span(){ return [DA,1]; } function clampView(){}
+const scene3=new THREE.Scene(), cam3=new THREE.PerspectiveCamera(34,1,.1,100);
+const GU={...FU,uAux:tx(),uTrans:fl(.08),uTex:tx(),uH:tx(),uHTx:v2(),uBump:fl(.011),uGloss:fl(.5),uL1:{value:new THREE.Vector3(-.55,.62,.56).normalize()},uL2:{value:new THREE.Vector3(.8,.1,.59).normalize()}};
+const globeMat=o=>new THREE.ShaderMaterial({...o,uniforms:GU,extensions:{derivatives:true},
+  vertexShader:`varying vec2 vUv; varying vec3 vN,vP,vT,vB;
+void main(){ vUv=uv; vec3 n=normalize(normal), t=normalize(cross(vec3(0.,1.,0.),n)+vec3(1e-5,0.,0.)), b=cross(n,t); mat3 m=mat3(modelMatrix);   /* t points east, b north */
+  vN=normalize(m*n); vT=normalize(m*t); vB=normalize(m*b); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+  fragmentShader:`precision highp float; uniform sampler2D uTex,uH,uAux; uniform vec2 uHTx; uniform float uBump,uGloss,uTrans;
+${FILM} uniform vec3 uL1,uL2; varying vec2 vUv; varying vec3 vN,vP,vT,vB;
+void main(){ float face=gl_FrontFacing?1.:-1.; vec3 N=normalize(vN)*face, V=normalize(cameraPosition-vP);   /* seen from inside, the surface faces inward */ vec3 col=vec3(0.);
+  /* the paint's own surface, tilting the globe's: same height as the flat lab, turned into east and north slopes */
+  vec2 o=uHTx*1.5; vec2 g=vec2(texture2D(uH,vUv+vec2(o.x,0.)).r-texture2D(uH,vUv-vec2(o.x,0.)).r,texture2D(uH,vUv+vec2(0.,o.y)).r-texture2D(uH,vUv-vec2(0.,o.y)).r)/(2.*o.y);
+  float cl=max(sin(vUv.y*3.14159265),.2);
+  vec3 n=normalize(N-(normalize(vT)*g.x/cl+normalize(vB)*g.y)*uBump), r=reflect(-V,n);
+  float ndv=max(dot(N,V),0.);
+  col=filmCol(bandT(uD0+(texture2D(uAux,vUv).r+spotv(vUv))*uDk),sqrt(1.-(1.-ndv*ndv)/1.77));   /* thickness and viewing angle give the colour */
+  vec3 c=col*(.66+.8*pow(1.-ndv,2.));   /* a film mirrors more light at a glancing angle, so the bubble is brightest towards its edge */   /* the paint is the light source; it only dims a little towards the edge so the ball reads as round */
+  /* two soft lights in the room, mirrored in the wet paint */
+  float E=1.3*smoothstep(.80,.97,dot(r,uL1))+.5*smoothstep(.88,.985,dot(r,uL2))+.05*smoothstep(-.3,.9,r.y);
+  /* on the inside face the same lights would mirror as a patch a third of the view wide and wash the paint to white (it did). In there they are small and weaker: glints, not floods. */
+  if(face<0.) E=.75*smoothstep(.972,.996,dot(r,uL1))+.4*smoothstep(.98,.997,dot(r,uL2));
+  c+=vec3(1.,.99,.97)*E*uGloss;
+  c+=col*pow(1.-ndv,5.)*.55;            /* a glowing rim */
+  /* outside face: with See-through up, the paint lets the far side show through it; highlights and the rim stay solid, like glass.
+     inside face: always solid; a little dimmer when it is being looked at through the near side */
+  /* a bubble is clear where the film gives back little light and solid where it gives back a lot; highlights and the rim are always solid */
+  gl_FragColor=face>0.?vec4(c,clamp((.2+.8*max(col.r,max(col.g,col.b)))*(1.-.85*uTrans)+E*uGloss*.6+pow(1.-ndv,3.)*.6,0.,1.)):vec4(c*(1.-.4*uTrans),1.); }`});
+const sphereG=new THREE.SphereGeometry(1,160,110);
+const globeBack=new THREE.Mesh(sphereG,globeMat({side:THREE.BackSide})), globe=new THREE.Mesh(sphereG,globeMat({side:THREE.FrontSide,transparent:true}));
+globe.renderOrder=1; scene3.add(globeBack); scene3.add(globe);
+/* halo: light in the air round the globe, in the paint's average colour (read from the smallest copy of the picture) */
+const halo=new THREE.Mesh(new THREE.PlaneGeometry(8,8),new THREE.ShaderMaterial({uniforms:{uTex:GU.uTex},transparent:false,blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false,   /* not in the 'transparent' group: those are drawn last, which put the halo over the globe and washed it out */
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`precision highp float; uniform sampler2D uTex; varying vec2 vUv;
+void main(){ float d=length(vUv-.5)*8.; vec3 avg=texture2D(uTex,vec2(.5),14.).rgb; float gl=exp(-max(d-1.03,0.)*5.5)*.5*smoothstep(2.6,1.4,d);   /* a tight, bright edge of light that dies quickly: the room stays black */ gl_FragColor=vec4(avg*gl,1.); }`}));
+halo.renderOrder=-1; scene3.add(halo);
+/* floor: each point is lit by the part of the globe that faces it, so the pool of light carries the paint's colours and moves with them */
+const FLOOR_Y=-1.75;
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShaderMaterial({uniforms:{uTex:GU.uTex,uCtr:{value:new THREE.Vector3()},uSpin:fl(0)},extensions:{derivatives:true},
+  vertexShader:`varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+  fragmentShader:`precision highp float; uniform sampler2D uTex; uniform vec3 uCtr; uniform float uSpin; varying vec3 vP;
+void main(){ vec3 dv=vP-uCtr; float dist=length(dv); vec3 dir=dv/dist; float cs=cos(uSpin), sn=sin(uSpin); vec3 dl=vec3(cs*dir.x-sn*dir.z,dir.y,sn*dir.x+cs*dir.z);
+  float u1=atan(dl.z,-dl.x)/6.2831853, u2=fract(u1), v=1.-acos(clamp(dl.y,-1.,1.))/3.14159265;
+  /* the wrap-round join would show as a line; read the picture both ways and keep the one that is smooth here */
+  vec3 col=mix(texture2D(uTex,vec2(u2,v),4.3).rgb,texture2D(uTex,vec2(u1,v),4.3).rgb,step(fwidth(u1),fwidth(u2)+1e-6));
+  col=mix(vec3(dot(col,vec3(.3,.59,.11))),col,1.35);   /* a little more colour in the light than in the paint average */
+  float cz=max(-dir.y,0.); vec3 c=max(col,0.)*cz*cz*cz/(dist*dist)*3.;   /* light falls mostly straight down: a defined pool, black beyond it */
+  gl_FragColor=vec4(c*smoothstep(7.,2.5,length(vP.xz)),1.); }`}));
+floor.rotation.x=-Math.PI/2; floor.position.y=FLOOR_Y; floor.renderOrder=-2; scene3.add(floor);   /* drawn first, then the halo over it, then the globe */
+
+function resize(){ const w=innerWidth,h=innerHeight, pr=Math.min(1.5,devicePixelRatio||1); renderer.setPixelRatio(pr); renderer.setSize(w,h,false); SA=w/h; cam3.aspect=SA; cam3.updateProjectionMatrix(); }
+addEventListener('resize',resize);
+/* one camera for both views. It always looks through the globe's centre; "inside" just brings it in to the centre (eased, so it flies in through the paint),
+   where it looks out at the far wall, with a wider lens. */
+function placeCam(){ const cp=Math.cos(view.pitch), c=globe.position, lift=-.12*clamp((view.dist-1)/2,0,1);
+  cam3.position.set(Math.sin(view.yaw)*cp,Math.sin(view.pitch),Math.cos(view.yaw)*cp).multiplyScalar(view.dist).add(c); cam3.lookAt(c.x,c.y+lift,c.z);
+  if(Math.abs(cam3.fov-view.fov)>.01){ cam3.fov=view.fov; cam3.updateProjectionMatrix(); } cam3.updateMatrixWorld(); }
+function setInside(v){ if(v===view.inside) return; view.inside=v; if(v){ view.outDist=view.distT; view.distT=.03; view.fovT=82; } else { view.distT=view.outDist; view.fovT=34; view.pitchT=clamp(view.pitchT,-.28,1.15); }
+  $('#ins').textContent='View: '+(v?'inside':'outside'); $('#tip').textContent=v?'Inside: drag looks around, click touches the film, Shift-drag stirs. Scroll: zoom.':'On the bubble: click touches the film, drag stirs. Beside it: drag turns the view (or Shift-drag anywhere). Scroll: zoom.'; }
+
+/* pointer, as in the paint lab wherever it touches the globe: a click on the globe pours, a drag across the globe stirs the paint like a finger.
+   A drag that starts in the dark beside the globe turns the view; so does Shift-drag or right-drag anywhere (for when the globe fills the screen). */
+const cv=renderer.domElement, ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let drag=null;
+function hitUV(e){ ndc.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2); ray.setFromCamera(ndc,cam3); const h=ray.intersectObject(view.dist<1?globeBack:globe,false)[0]; return h&&h.uv?h.uv:null; }
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{ cv.setPointerCapture(e.pointerId); const mod=e.shiftKey||e.button===1||e.button===2, uv=(view.inside?mod:!mod)?hitUV(e):null;   /* inside, everything in view is paint, so plain drag looks around and the modifier stirs */
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,moved:false,stir:!!uv,px:uv?uv.x*DA:0,py:uv?uv.y:0,ux:uv?uv.x*DA:0,uy:uv?uv.y:0}; });
+cv.addEventListener('pointermove',e=>{ if(!drag){ cv.style.cursor=(!view.inside&&hitUV(e))?'crosshair':'grab'; return; } if(drag.id!==e.pointerId) return; if(!drag.moved&&Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<7) return; drag.moved=true;
+  if(drag.stir){ const uv=hitUV(e); if(uv){ drag.ux=uv.x*DA; drag.uy=uv.y; } }
+  else if(view.inside){ view.yawT+=(e.clientX-drag.x)/innerWidth*2.4; view.pitchT=clamp(view.pitchT-(e.clientY-drag.y)/innerHeight*1.8,-1.35,1.35); }   /* looking around: the picture follows the hand */
+  else { view.yawT-=(e.clientX-drag.x)/innerWidth*4.2; view.pitchT=clamp(view.pitchT+(e.clientY-drag.y)/innerHeight*2.4,-.28,1.15); }
+  drag.x=e.clientX; drag.y=e.clientY; });
+cv.addEventListener('pointerup',e=>{ if(drag&&drag.id===e.pointerId&&!drag.moved){ const uv=hitUV(e); if(uv) burst(uv.x*DA,uv.y,.8+.5*Math.random()); } drag=null; });
+cv.addEventListener('pointercancel',()=>drag=null);
+/* once a frame: a stirring finger pushes the paint along its stroke on the globe (the short way round the join) */
+function stir(dt){ const f=drag; if(!f||!f.stir||!f.moved) return; let dx=f.ux-f.px; const dy=f.uy-f.py; if(dx>DA/2) dx-=DA; if(dx<-DA/2) dx+=DA; if(dx*dx+dy*dy<1e-9) return;
+  let vx=dx/Math.max(dt,1/120), vy=dy/Math.max(dt,1/120); const sp=Math.hypot(vx,vy), mx=1.6; if(sp>mx){ vx*=mx/sp; vy*=mx/sp; }
+  const u=M.stir.uniforms; u.uV.value=vel.a.texture; u.uA.value.set(f.px,f.py); u.uB.value.set(f.px+dx,f.py+dy); u.uVel.value.set(vx,vy); u.uR.value=.03; u.uXs.value=Math.max(.3,Math.cos((f.py-.5)*Math.PI)); pass(M.stir,vel.b); vel.swap();
+  f.px=f.ux; f.py=f.uy; }
+cv.addEventListener('wheel',e=>{ e.preventDefault(); if(view.inside) view.fovT=clamp(view.fovT*Math.exp(e.deltaY*.0012),35,105); else view.distT=clamp(view.distT*Math.exp(e.deltaY*.0012),2.4,9); },{passive:false});
+/* the globe turns slowly by itself unless switched off (eased in and out), and floats: a slow, small rise and fall */
+let spin=true, spinV=0, spinA=0;
+
+/* ---------------- controls ---------------- */
+/* a colour set recolours the paint already on the surface (paints are numbered, not coloured), eased */
+const pigT=Array.from({length:8},(_,k)=>new THREE.Vector3().fromArray(PALS[0].pig[k%NP]));
+M.paint.uniforms.uPig.value.forEach((v,k)=>v.copy(pigT[k]));
+function setPal(i){ pal=(i+PALS.length)%PALS.length; pigT.forEach((v,k)=>v.fromArray(PALS[pal].pig[k%NP])); $('#col').textContent='Colours: '+PALS[pal].name; }
+/* Density: how thick the paint is. Thicker paint spreads more slowly and stops sooner, so shapes stay fat and rounded.
+   Lines: how many layers show inside each paint. */
+let wet=true, roundV=2, glossV=.5;
+function setWet(v){ wet=v; $('#fin').textContent='Finish: '+(wet?'wet':'flat'); document.querySelectorAll('.wetc').forEach(e=>e.style.display=wet?'':'none'); }
+/* the wet finish, each on its own slider (0..1): how high the paint stands, how much it mirrors, how wide the rounding is, how dark the seams are */
+const WETSET={thk:v=>M.paint.uniforms.uBump.value=.001+.0227*v, shi:v=>glossV=v, rnd:v=>roundV=1+3*v, crs:v=>M.paint.uniforms.uCrease.value=.8*v};
+for(const k in WETSET) $('#'+k).oninput=e=>WETSET[k](+e.target.value/100);
+$('#fin').onclick=()=>setWet(!wet);
+$('#ins').onclick=()=>setInside(!view.inside);
+$('#trn').oninput=e=>GU.uTrans.value=+e.target.value/100;
+function setSpin(v){ spin=v; $('#spn').textContent='Spin: '+(spin?'on':'off'); }
+$('#spn').onclick=()=>setSpin(!spin);
+let densV=.55, flowV=.5, speedV=1;
+/* Speed: 0 is stopped, the middle is normal, the top is three times as fast */
+function setSpeed(v){ speedV=v<=.5?v*2:1+(v-.5)*4; }
+$('#spd').oninput=e=>setSpeed(+e.target.value/100);
+/* Flow: slow, wide currents wandering over the surface (as if the board were being tilted). They shear the pools so the layers draw out into long lines.
+   The push is scaled with the paint's resistance, so Flow sets a speed whatever the Density. */
+function applyFlow(){ M.force.uniforms.uAmb.value=flowV*(1.4+6*densV)*1.7; }
+function setDensity(d){ densV=d; M.src.uniforms.uKap.value=1.7-1.25*d; M.force.uniforms.uDrag.value=1.4+6*d; applyFlow(); }
+function setFlow(v){ flowV=v; applyFlow(); }
+$('#flo').oninput=e=>setFlow(+e.target.value/100);
+function setLines(l){ M.paint.uniforms.uLines.value=.3*Math.pow(10,l); }
+$('#den').oninput=e=>setDensity(+e.target.value/100);
+$('#lin').oninput=e=>setLines(+e.target.value/100);
+setDensity(.3); setLines(.5); setFlow(.5);
+/* Bands: how many colour bands there are from top to bottom (how much the thickness changes) */
+$('#bnd').oninput=e=>FU.uDk.value=22+78*(+e.target.value/100);
+$('#shp').oninput=e=>FU.uSharp.value=+e.target.value/100;
+$('#cir').oninput=e=>FU.uSpotAmt.value=6*(+e.target.value/100);
+for(const id of ['fin','col','cyc']) $('#'+id).style.display='none'; for(const id of ['lin','thk','rnd','crs']) $('#'+id).parentElement.style.display='none'; $('#shi').parentElement.className='';
+/* colour sets move on by themselves unless switched off; picking one by hand restarts the wait */
+let cyc=false, nextPal=16; const PAL_EVERY=16;
+function setCyc(v){ cyc=v; nextPal=simT+PAL_EVERY; $('#cyc').textContent='Change: '+(cyc?'auto':'off'); }
+$('#cyc').onclick=()=>setCyc(!cyc);
+$('#col').onclick=()=>{ setPal(pal+1); nextPal=simT+PAL_EVERY; };
+$('#clr').onclick=()=>reset();
+function setAuto(v){ auto=v; nextAuto=simT+.5; $('#auto').textContent='Auto drops: '+(auto?'on':'off'); }
+$('#auto').onclick=()=>setAuto(!auto);
+$('#q').oninput=e=>alloc(+e.target.value,true);
+/* shapes: choosing "image…" opens a file picker for that slot; the picture stays on this device */
+let imgFor='mask';
+function shapeUI(){ $('#txt').style.display=(maskKind==='text'||objKind==='text')?'':'none'; }
+function pick(which,v){ if(v==='image'){ imgFor=which; $('#img').value=''; $('#img').click(); return; } which==='mask'?setShapes(v,null):setShapes(null,v); shapeUI(); }
+$('#msk').onchange=e=>pick('mask',e.target.value);
+$('#obj').onchange=e=>pick('obj',e.target.value);
+$('#txt').oninput=e=>{ shapeText=e.target.value.toUpperCase(); setShapes(); };
+$('#img').onchange=e=>{ const fi=e.target.files[0]; if(!fi) return; const im=new Image(), url=URL.createObjectURL(fi);
+  im.onload=()=>{ URL.revokeObjectURL(url); if(imgFor==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } shapeUI(); };
+  im.onerror=()=>{ URL.revokeObjectURL(url); $('#tip').textContent='That file could not be read as a picture.'; }; im.src=url; };
+/* a typed letter must not also trigger the keyboard shortcuts */
+addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='s'||e.key==='S') setSpin(!spin); if(e.key==='i'||e.key==='I') setInside(!view.inside); if(e.key==='a'||e.key==='A') setAuto(!auto); });
+
+/* ---------------- start and frame loop ---------------- */
+DA=2; resize();   /* the paint picture is twice as wide as it is high: once round the globe, pole to pole */
+if(innerWidth<700) qual=2;
+const QS=new URLSearchParams(location.search); if(QS.get('q')) qual=clamp(+QS.get('q')|0,1,5);   /* ?q=1..5 sets quality, ?hold starts paused (for tests) */
+$('#q').value=qual;
+if(!FLOAT_OK) $('#tip').textContent='This browser cannot draw to float textures, so the liquid cannot run here.';
+buildMask(); S.uClosed.value=1; S.uWalls.value=0; reset();
+for(const id of ['msk','obj']) $('#'+id).parentElement.style.display='none';   /* no masks or objects on the globe */
+let last=performance.now(), acc=0, fps=60, hold=QS.has('hold'), frameN=0, diag='';
+function frame(now){ requestAnimationFrame(frame); const dt=Math.min(.05,(now-last)/1000); last=now; fps+=(1/Math.max(dt,1e-3)-fps)*.05;
+  if(!hold){ stir(dt); acc+=dt*speedV; let n=0; while(acc>=DT&&n<6){ step(); acc-=DT; n++; } if(acc>DT*6) acc=0; }   /* Speed scales time itself: the same flow, played slower or faster */
+  const k=Math.min(1,dt*2.67); view.yaw+=(view.yawT-view.yaw)*k; view.pitch+=(view.pitchT-view.pitch)*k; view.dist+=(view.distT-view.dist)*k; view.fov+=(view.fovT-view.fov)*k; M.paint.uniforms.uPig.value.forEach((v,k2)=>v.lerp(pigT[k2],Math.min(1,dt*1.2)));
+  drawSpots();
+  M.film.uniforms.uDye.value=dye.a.texture; pass(M.film,paintRT);   /* the film's colours as a picture, for the halo and the floor light */
+  /* the room */
+  spinV+=((spin&&!(drag&&drag.stir)?.05:0)-spinV)*Math.min(1,dt*(drag&&drag.stir?6:1.2));   /* the globe holds still while a finger is in the paint */ spinA+=spinV*dt; globe.rotation.y=spinA; globe.position.y=.05*Math.sin(now*.00055); globeBack.rotation.y=spinA; globeBack.position.copy(globe.position);
+  const within=view.dist<1.05; globeBack.visible=within||GU.uTrans.value>.003; halo.visible=floor.visible=!within;
+  placeCam(); halo.position.copy(globe.position); halo.quaternion.copy(cam3.quaternion);
+  floor.material.uniforms.uCtr.value.copy(globe.position); floor.material.uniforms.uSpin.value=spinA;
+  GU.uTex.value=paintRT.texture; GU.uH.value=hT.texture; GU.uHTx.value.set(1/dyeW,1/dyeH); GU.uAux.value=dye.a.texture; GU.uBump.value=0; GU.uGloss.value=glossV;
+  renderer.setRenderTarget(null); renderer.setClearColor(0x000000,1); renderer.render(scene3,cam3);
+  /* self-check every 2 s or so, read back from the GPU: is there pigment, and do the walls it sees match the walls that were drawn */
+  if(++frameN%120===30){ const pr=probe(), wantW=1-fluidFrac, okW=S.uWalls.value<.5?pr.walls<.01:Math.abs(pr.walls-wantW)<.08;
+    diag=(okW?'':'\nFAULT: walls on the GPU '+Math.round(pr.walls*100)+'%, drawn '+Math.round(wantW*100)+'%'); }
+  $('#hud').textContent='Soap bubble\n'+simW+'\u00d7'+simH+' flow, '+dyeW+'\u00d7'+dyeH+' dye  \u00b7  '+fps.toFixed(0)+' fps'+diag; }
+requestAnimationFrame(frame);
+
+/* test hook: steps(n) runs the simulation by hand (headless browsers are too slow to wait for) */
+const probeRT=new THREE.WebGLRenderTarget(128,72,{depthBuffer:false}), probeM=mat(`uniform sampler2D uT,uV; void main(){ gl_FragColor=vec4(texture2D(uT,vUv).a/16.,length(texture2D(uV,vUv).xy)*2.,sol(vUv),1.); }`.replace('uniform sampler2D uT,uV;','uniform sampler2D uT,uV;\n'+SOL),{...W,uT:tx(),uV:tx()}), probeB=new Uint8Array(128*72*4);
+function probe(){ probeM.uniforms.uT.value=dye.a.texture; probeM.uniforms.uV.value=vel.a.texture; pass(probeM,probeRT); renderer.readRenderTargetPixels(probeRT,0,0,128,72,probeB); let mx=0,sm=0,vm=0,n1=0,ws=0; for(let i=0;i<128*72;i++){ const h=probeB[i*4]/255*16; ws+=probeB[i*4+2]>127?1:0; mx=Math.max(mx,h); sm+=h; if(h>.66) n1++; vm=Math.max(vm,probeB[i*4+1]/255/2); } return {walls:+(ws/9216).toFixed(3),maxThick:+mx.toFixed(2),meanThick:+(sm/9216).toFixed(3),areaOver:n1,maxSpeed:+vm.toFixed(3)}; }
+window.__lab={M,probe,GU,FU,setInside,setSpeed,setWet,setSpin,WETSET,stirTest(u0,v0,u1,v1,n){ for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; drag={stir:true,moved:true,px:(u0+(u1-u0)*a)*DA,py:v0+(v1-v0)*a,ux:(u0+(u1-u0)*b)*DA,uy:v0+(v1-v0)*b}; stir(1/60); for(let k=0;k<3;k++) step(); } drag=null; },setDensity,setLines,setFlow,setShapes,setImg(url,which){ return new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(which==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } r(fluidFrac); }; im.src=url; }); },solidAt,setText(t){ shapeText=t; },setAuto,setCyc,stroke(x0,y0,x1,y1,n){ const u=M.stir.uniforms; for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; u.uV.value=vel.a.texture; u.uA.value.set(x0+(x1-x0)*a,y0+(y1-y0)*a); u.uB.value.set(x0+(x1-x0)*b,y0+(y1-y0)*b); u.uVel.value.set((x1-x0)/n*30,(y1-y0)/n*30); u.uR.value=.032; pass(M.stir,vel.b); vel.swap(); for(let k=0;k<3;k++) step(); } },burst,reset,setPal,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },run(){ hold=false; },view,info:()=>({simW,simH,dyeW,dyeH,DA,FLOAT_OK,simT,bursts:bursts.length})};
+}
+(function boot(){ if(innerWidth>8&&innerHeight>8) main(); else requestAnimationFrame(boot); })();
+</script>
+</body></html>

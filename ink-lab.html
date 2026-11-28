@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ink lab</title>
+<style>
+html,body{margin:0;height:100%;background:#e9e8e6;color:#26242a;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
+#bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2;background:rgba(24,24,32,.72);color:#f1ecf5;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;backdrop-filter:blur(8px)}
+button{font:inherit;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:rgba(255,255,255,.2)}
+#bar label{display:flex;gap:8px;align-items:center;white-space:nowrap}
+#bar .sp{flex:1}
+#tip{opacity:.8}
+#hud{position:fixed;left:14px;top:12px;z-index:2;white-space:pre;pointer-events:none;opacity:.7}
+</style></head><body>
+<div id="hud"></div>
+<div id="bar"><button id="auto" title="Ink is poured by itself (A)">Auto pours: on</button><button id="col" title="Colour of the next pour (C)">Next ink: blue</button><button id="clr" title="Clear water (X)">Clear</button><label>Quality <input id="q" type="range" min="1" max="4" step="1" value="3"></label><span class="sp"></span><span id="tip">Click: pour ink there. Drag: turn the view. Scroll: zoom.</span></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script>
+/* Ink lab: thick ink poured into water, in real 3D. A test bench for a possible Soundscape mode; sister of liquid-lab.html.
+   The water is a box of small cells (a 3D fluid simulation on the GPU). Ink is heavier than water, so it sinks; the water it pushes aside
+   curls it into billows. Nothing is animated by hand and there is no texture anywhere: every fold is made by the flow.
+   The picture is made by walking a ray of sight through the box for every pixel; ink is thick, so it shows as a surface, lit from the
+   upper left, with shadows that billows throw on each other (worked out in the box, not faked on the screen).
+   A 3D grid is stored as a 2D texture of slices laid side by side ("atlas"), so it works with plain three.js 0.147. */
+const $=s=>document.querySelector(s), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const QS=new URLSearchParams(location.search);   /* ?q=0..4 sets quality (0 is tiny, for tests), ?hold starts paused and draws only on request */
+
+/* ---------------- tuning ---------------- */
+const DT=1/60;          /* fixed simulation step, seconds */
+const ITER=18;          /* pressure sweeps per step */
+const GRAV=.24;         /* how hard ink sinks */
+const DRAG=.8;          /* water resistance, 1/s */
+const VORT=2.6;         /* keeps curls from smearing away on a coarse grid */
+const FADE=.012;        /* ink slowly dissolves, 1/s */
+const SIG=130;          /* how opaque ink is to the eye */
+const QUAL=[[24,36,24],[40,60,40],[48,72,48],[64,96,64],[80,120,80]];   /* flow cells x, y, z. Ink has twice as many each way. */
+const SZ=[1,1.5,1];     /* the box, in units: x, y (up), z */
+const INKS=[['blue',[.13,.40,.86]],['rose',[.80,.34,.54]],['violet',[.48,.40,.82]],['teal',[.06,.50,.50]],['orange',[.93,.45,.12]],['indigo',[.26,.18,.60]]];
+let inkN=0;
+
+/* ---------------- renderer ---------------- */
+const renderer=new THREE.WebGLRenderer({antialias:false,alpha:false,powerPreference:'high-performance'});
+document.body.prepend(renderer.domElement);
+const gl=renderer.getContext();
+const FLOAT_OK=!!(renderer.capabilities.isWebGL2 ? gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float') : gl.getExtension('EXT_color_buffer_half_float'));
+if(!renderer.capabilities.isWebGL2) gl.getExtension('OES_texture_half_float_linear');
+const cam=new THREE.Camera(), scn=new THREE.Scene(), quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2)); quad.frustumCulled=false; scn.add(quad);
+function pass(mat,target){ quad.material=mat; renderer.setRenderTarget(target); renderer.render(scn,cam); }
+function rt(w,h){ return new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,wrapS:THREE.ClampToEdgeWrapping,wrapT:THREE.ClampToEdgeWrapping,depthBuffer:false,stencilBuffer:false,generateMipmaps:false}); }
+function pair(w,h){ return {a:rt(w,h),b:rt(w,h),swap(){ const t=this.a; this.a=this.b; this.b=t; },dispose(){ this.a.dispose(); this.b.dispose(); }}; }
+const v2=()=>({value:new THREE.Vector2()}), v3=()=>({value:new THREE.Vector3()}), tx=()=>({value:null}), fl=v=>({value:v});
+const arr4=()=>({value:Array.from({length:4},()=>new THREE.Vector4(0,0,0,0))});
+
+/* shared: the two grids. N = cells, T = slices per row of the atlas, A = atlas size in texels. V = flow grid, D = ink grid. */
+const S={uVN:v3(),uVT:fl(1),uVA:v2(),uDN:v3(),uDT:fl(1),uDA:v2(),uSz:{value:new THREE.Vector3(...SZ)},uH:fl(1),uDt:fl(DT)};
+const GRID=`uniform vec3 uVN,uDN,uSz; uniform float uVT,uDT,uH,uDt; uniform vec2 uVA,uDA;
+/* which cell this fragment is: xy inside its slice, z = slice number */
+vec3 cellOf(vec2 fc,vec3 N,float T){ vec2 tl=floor(fc/N.xy); return vec3(floor(fc-tl*N.xy),tl.x+tl.y*T); }
+vec2 atl(vec3 c,vec3 N,float T){ float row=floor((c.z+.5)/T); return vec2(c.z-row*T,row)*N.xy+c.xy+.5; }
+/* one cell exactly; cells outside the box read as the nearest one inside */
+vec4 cell(sampler2D t,vec3 c,vec3 N,float T,vec2 A){ c=clamp(c,vec3(0.),N-1.); return texture2D(t,atl(c,N,T)/A); }
+float inside(vec3 c,vec3 N){ return (c.x<0.||c.y<0.||c.z<0.||c.x>N.x-1.||c.y>N.y-1.||c.z>N.z-1.)?0.:1.; }
+/* smooth lookup anywhere in the box, p in 0..1 */
+vec4 tri(sampler2D t,vec3 p,vec3 N,float T,vec2 A){ vec2 xy=clamp(p.xy*N.xy,vec2(.5),N.xy-.5); float z=clamp(p.z*N.z-.5,0.,N.z-1.), z0=floor(z), z1=min(z0+1.,N.z-1.);
+  float r0=floor((z0+.5)/T), r1=floor((z1+.5)/T);
+  return mix(texture2D(t,(vec2(z0-r0*T,r0)*N.xy+xy)/A),texture2D(t,(vec2(z1-r1*T,r1)*N.xy+xy)/A),z-z0); }
+float inBox(vec3 p){ return (p.x<0.||p.y<0.||p.z<0.||p.x>1.||p.y>1.||p.z>1.)?0.:1.; }
+`;
+const VS=`void main(){ gl_Position=vec4(position.xy,0.,1.); }`;
+function mat(fs,uni){ return new THREE.ShaderMaterial({uniforms:{...S,...uni},vertexShader:VS,fragmentShader:'precision highp float; precision highp sampler2D;\n'+GRID+fs,depthTest:false,depthWrite:false}); }
+
+const M={};
+/* how much the water is spinning, and about which axis, in each cell */
+M.curl=mat(`uniform sampler2D uV;
+void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  vec3 xl=cell(uV,c-vec3(1,0,0),uVN,uVT,uVA).xyz, xr=cell(uV,c+vec3(1,0,0),uVN,uVT,uVA).xyz, yd=cell(uV,c-vec3(0,1,0),uVN,uVT,uVA).xyz, yu=cell(uV,c+vec3(0,1,0),uVN,uVT,uVA).xyz, zb=cell(uV,c-vec3(0,0,1),uVN,uVT,uVA).xyz, zf=cell(uV,c+vec3(0,0,1),uVN,uVT,uVA).xyz;
+  vec3 w=vec3((yu.z-yd.z)-(zf.y-zb.y),(zf.x-zb.x)-(xr.z-xl.z),(xr.y-xl.y)-(yu.x-yd.x))*.5/uH;
+  gl_FragColor=vec4(w,length(w)); }`,{uV:tx()});
+
+/* the water carries itself along; ink weighs it down; curls are kept alive; a pour gives the water a push; water resists */
+M.advV=mat(`uniform sampler2D uV,uCurl,uD; uniform float uGrav,uDrag,uVort; uniform vec4 uP[4],uVl[4];
+void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  vec3 p=(c+.5)/uVN; vec3 v0=cell(uV,c,uVN,uVT,uVA).xyz;
+  vec3 v=tri(uV,p-uDt*v0/uSz,uVN,uVT,uVA).xyz;
+  v.y-=uGrav*min(tri(uD,p,uDN,uDT,uDA).a,2.5)*uDt;
+  float wl=cell(uCurl,c-vec3(1,0,0),uVN,uVT,uVA).w, wr=cell(uCurl,c+vec3(1,0,0),uVN,uVT,uVA).w, wd=cell(uCurl,c-vec3(0,1,0),uVN,uVT,uVA).w, wu=cell(uCurl,c+vec3(0,1,0),uVN,uVT,uVA).w, wb=cell(uCurl,c-vec3(0,0,1),uVN,uVT,uVA).w, wf=cell(uCurl,c+vec3(0,0,1),uVN,uVT,uVA).w;
+  vec3 eta=vec3(wr-wl,wu-wd,wf-wb); float el=length(eta);
+  if(el>1e-5) v+=uVort*uH*cross(eta/el,cell(uCurl,c,uVN,uVT,uVA).xyz)*uDt;
+  for(int i=0;i<4;i++){ if(uP[i].w>0.){ float d=length((p-uP[i].xyz)*uSz); v=mix(v,uVl[i].xyz,.8*smoothstep(uP[i].w*1.4,uP[i].w*.3,d)); } }
+  v/=1.+uDrag*uDt;
+  if(!(dot(v,v)<400.)) v=vec3(0.);
+  gl_FragColor=vec4(v,1.); }`,{uV:tx(),uCurl:tx(),uD:tx(),uGrav:fl(GRAV),uDrag:fl(DRAG),uVort:fl(VORT),uP:arr4(),uVl:arr4()});
+
+M.div=mat(`uniform sampler2D uV;
+void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  float d=cell(uV,c+vec3(1,0,0),uVN,uVT,uVA).x-cell(uV,c-vec3(1,0,0),uVN,uVT,uVA).x+cell(uV,c+vec3(0,1,0),uVN,uVT,uVA).y-cell(uV,c-vec3(0,1,0),uVN,uVT,uVA).y+cell(uV,c+vec3(0,0,1),uVN,uVT,uVA).z-cell(uV,c-vec3(0,0,1),uVN,uVT,uVA).z;
+  gl_FragColor=vec4(d*.5/uH,0.,0.,1.); }`,{uV:tx()});
+
+/* pressure. Outside the box it is zero: water (and ink) may leave through any side. */
+const PR=`float pr(vec3 c){ return inside(c,uVN)>.5?texture2D(uP,atl(c,uVN,uVT)/uVA).x:0.; }
+`;
+M.pres=mat(`uniform sampler2D uP,uDv;
+${PR}void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  float s=pr(c-vec3(1,0,0))+pr(c+vec3(1,0,0))+pr(c-vec3(0,1,0))+pr(c+vec3(0,1,0))+pr(c-vec3(0,0,1))+pr(c+vec3(0,0,1));
+  gl_FragColor=vec4((s-uH*uH*cell(uDv,c,uVN,uVT,uVA).x)/6.,0.,0.,1.); }`,{uP:tx(),uDv:tx()});
+
+M.grad=mat(`uniform sampler2D uP,uV;
+${PR}void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  vec3 v=cell(uV,c,uVN,uVT,uVA).xyz-vec3(pr(c+vec3(1,0,0))-pr(c-vec3(1,0,0)),pr(c+vec3(0,1,0))-pr(c-vec3(0,1,0)),pr(c+vec3(0,0,1))-pr(c-vec3(0,0,1)))*.5/uH;
+  gl_FragColor=vec4(v,1.); }`,{uP:tx(),uV:tx()});
+
+/* ink is carried by the water. rgb = absorption times amount, a = amount (so colours mix like ink and never go white). A pour adds dollops here. */
+M.advD=mat(`uniform sampler2D uV,uD; uniform float uFade; uniform vec4 uP[4],uC[4];
+void main(){ vec3 c=cellOf(gl_FragCoord.xy,uDN,uDT); if(c.z>uDN.z-.5){ gl_FragColor=vec4(0.); return; }
+  vec3 p=(c+.5)/uDN; vec3 v=tri(uV,p,uVN,uVT,uVA).xyz; vec3 b=p-uDt*v/uSz;
+  vec4 d=tri(uD,b,uDN,uDT,uDA)*inBox(b)*uFade;
+  for(int i=0;i<4;i++){ if(uP[i].w>0.){ float w=smoothstep(uP[i].w,uP[i].w*.35,length((p-uP[i].xyz)*uSz)); d+=uC[i].w*w*vec4(uC[i].rgb,1.); } }
+  if(!(d.a>=0.&&d.a<1e4)) d=vec4(0.);
+  gl_FragColor=max(d,0.); }`,{uV:tx(),uD:tx(),uFade:fl(1),uP:arr4(),uC:arr4()});
+
+/* light in the box: for each cell, how much of the key light (upper left, towards the viewer's side) gets through the ink in its way,
+   and how much of the soft light from above. This is where the depth comes from. */
+M.shade=mat(`uniform sampler2D uD; uniform vec3 uL;
+void main(){ vec3 c=cellOf(gl_FragCoord.xy,uVN,uVT); if(c.z>uVN.z-.5){ gl_FragColor=vec4(0.); return; }
+  vec3 p=(c+.5)/uVN; float k=0., a=0.;
+  for(int i=1;i<=14;i++){ vec3 q=p+uL*(float(i)*.018)/uSz; k+=tri(uD,q,uDN,uDT,uDA).a*inBox(q); }
+  for(int i=1;i<=7;i++){ vec3 q=p+vec3(0.,float(i)*.022,0.)/uSz; a+=tri(uD,q,uDN,uDT,uDA).a*inBox(q); }
+  gl_FragColor=vec4(exp(-k*.018*34.),exp(-a*.022*20.),0.,1.); }`,{uD:tx(),uL:v3()});
+
+/* the picture: for each pixel walk along the line of sight through the box. Big steps through clear water, small ones through ink. */
+M.view=mat(`uniform sampler2D uD,uSh; uniform vec3 uCam,uF,uR,uU,uL; uniform vec2 uTan,uRes; uniform float uSig,uVox;
+void main(){ vec2 ndc=gl_FragCoord.xy/uRes*2.-1.; vec3 rd=normalize(uF+uR*ndc.x*uTan.x+uU*ndc.y*uTan.y);
+  vec2 w=gl_FragCoord.xy/uRes-.5; vec3 bg=vec3(.935,.932,.925)*(1.-.17*dot(w,w));
+  vec3 B=uSz*.5, i1=(-B-uCam)/rd, i2=(B-uCam)/rd, tn=min(i1,i2), tf=max(i1,i2); float t0=max(max(tn.x,tn.y),max(tn.z,0.)), t1=min(tf.x,min(tf.y,tf.z));
+  vec3 col=vec3(0.); float T=1.;
+  if(t1>t0){ float t=t0+uVox*.5, fine=0., big=uVox*2.6, sml=uVox*.75;
+    for(int i=0;i<220;i++){ if(t>t1||T<.02) break;
+      vec3 q=(uCam+rd*t+B)/uSz; vec4 d=tri(uD,q,uDN,uDT,uDA);
+      if(d.a<.045){ fine-=1.; t+=fine>0.?sml:big; continue; }   /* thin leftovers do not show: ink is a body with an edge, not a haze */
+      if(fine<=0.){ fine=5.; t-=big-sml*.5; continue; }   /* ran into ink at a big step: go back and come in with small ones */
+      fine=5.;
+      /* which way the ink's surface faces here: from thick towards thin */
+      float e=1.6/uDN.x; vec3 gr=vec3(tri(uD,q+vec3(e,0.,0.),uDN,uDT,uDA).a,tri(uD,q+vec3(0.,e*uSz.x/uSz.y,0.),uDN,uDT,uDA).a,tri(uD,q+vec3(0.,0.,e),uDN,uDT,uDA).a)-d.a;
+      vec3 n=-gr/(length(gr)+1e-4);
+      vec2 sh=tri(uSh,q,uVN,uVT,uVA).rg;
+      float ndl=dot(n,uL), lit=.2*(.35+.65*sh.g)+.2*sh.g*(.5+.5*n.y)+.8*sh.r*clamp(.3+.7*ndl,0.,1.);
+      vec3 pig=exp(-d.rgb/max(d.a,1e-3));
+      /* in shade ink goes deeper and richer, not grey; in light it is paler and soft, like thick paint */
+      vec3 c=mix(pig*pig*.42,mix(pig,vec3(1.),.2),clamp(lit,0.,1.))*(.42+.72*clamp(lit,0.,1.15));
+      float al=1.-exp(-uSig*d.a*smoothstep(.045,.2,d.a)*sml);
+      col+=T*al*c; T*=1.-al; t+=sml; } }
+  gl_FragColor=vec4(col+T*bg,1.); }`,{uD:tx(),uSh:tx(),uCam:v3(),uF:v3(),uR:v3(),uU:v3(),uL:v3(),uTan:v2(),uRes:v2(),uSig:fl(SIG),uVox:fl(.01)});
+
+/* ---------------- simulation state ---------------- */
+let vel,pres,den,curlT,divT,shT, VN=[1,1,1], DN=[1,1,1], qual=3, stepN=0, simT=0;
+function atlasOf(n){ const T=Math.ceil(Math.sqrt(n[2])); return {T,w:T*n[0],h:Math.ceil(n[2]/T)*n[1]}; }
+function alloc(q){ for(const o of [vel,pres,den,curlT,divT,shT]) if(o) o.dispose();
+  VN=QUAL[q].slice(); DN=VN.map(x=>x*2); const a=atlasOf(VN), b=atlasOf(DN);
+  vel=pair(a.w,a.h); pres=pair(a.w,a.h); curlT=rt(a.w,a.h); divT=rt(a.w,a.h); shT=rt(a.w,a.h); den=pair(b.w,b.h);
+  renderer.setClearColor(0,0); for(const t of [vel.a,vel.b,pres.a,pres.b,den.a,den.b,curlT,divT,shT]){ renderer.setRenderTarget(t); renderer.clear(); }
+  S.uVN.value.set(...VN); S.uVT.value=a.T; S.uVA.value.set(a.w,a.h); S.uDN.value.set(...DN); S.uDT.value=b.T; S.uDA.value.set(b.w,b.h); S.uH.value=SZ[0]/VN[0];
+  M.view.uniforms.uVox.value=SZ[0]/DN[0]; qual=q; }
+
+/* ink being poured right now: {x,y,z in 0..1, until, abs (colour as absorption), sd} */
+const pours=[];
+const absOf=c=>c.map(x=>-Math.log(Math.max(x,.02)));
+function pour(x,y,z,dur,col){ if(pours.length>=4) pours.shift(); if(!col){ col=INKS[inkN%INKS.length][1]; inkN++; showInk(); }
+  pours.push({x:clamp(x,.12,.88),y:clamp(y,.1,.93),z:clamp(z,.12,.88),until:simT+dur,abs:absOf(col)}); }
+let auto=true, nextAuto=.5;
+const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
+function reset(){ alloc(qual); pours.length=0; nextAuto=simT+.4; }
+
+const LIGHT=new THREE.Vector3(-.52,.74,.43).normalize();   /* towards the key light */
+function step(){ simT+=DT; stepN++; let u;
+  if(auto&&simT>=nextAuto){ pour(.5+.13*gauss(),.88,.5+.13*gauss(),1.6+1*Math.random()); nextAuto=simT+4.5+3*Math.random(); }
+  /* this step's dollops: one per pour, each a different size and thickness, a little off the pour's line in all three directions.
+     The uneven thickness is what the flow folds into structure. */
+  const P=M.advV.uniforms.uP.value, VL=M.advV.uniforms.uVl.value, P2=M.advD.uniforms.uP.value, C=M.advD.uniforms.uC.value;
+  for(let i=0;i<4;i++){ const p=pours[i];
+    if(p&&simT<=p.until){ p.x+=(Math.random()-.5)*.01; p.z+=(Math.random()-.5)*.01;
+      const x=p.x+(Math.random()-.5)*.13, y=p.y+(Math.random()-.5)*.04, z=p.z+(Math.random()-.5)*.13, r=.038+.036*Math.random();
+      P[i].set(x,y,z,r); P2[i].set(x,y,z,r); VL[i].set((Math.random()-.5)*.5,-.08-.14*Math.random(),(Math.random()-.5)*.5,0); C[i].set(p.abs[0],p.abs[1],p.abs[2],.3+1.3*Math.random()*Math.random()); }
+    else { P[i].set(0,0,0,0); P2[i].set(0,0,0,0); } }
+  for(let i=pours.length-1;i>=0;i--) if(simT>pours[i].until) pours.splice(i,1);
+  M.curl.uniforms.uV.value=vel.a.texture; pass(M.curl,curlT);
+  u=M.advV.uniforms; u.uV.value=vel.a.texture; u.uCurl.value=curlT.texture; u.uD.value=den.a.texture; pass(M.advV,vel.b); vel.swap();
+  M.div.uniforms.uV.value=vel.a.texture; pass(M.div,divT);
+  u=M.pres.uniforms; u.uDv.value=divT.texture; for(let i=0;i<ITER;i++){ u.uP.value=pres.a.texture; pass(M.pres,pres.b); pres.swap(); }
+  u=M.grad.uniforms; u.uP.value=pres.a.texture; u.uV.value=vel.a.texture; pass(M.grad,vel.b); vel.swap();
+  u=M.advD.uniforms; u.uV.value=vel.a.texture; u.uD.value=den.a.texture; u.uFade.value=(stepN%32===0)?1-32*DT*FADE:1; pass(M.advD,den.b); den.swap(); }
+
+/* ---------------- view: turn round the box, heavy and slow ---------------- */
+const view={yaw:.35,pitch:.06,dist:2.75,yawT:.35,pitchT:.06,distT:2.75}; const FOV=34*Math.PI/180;
+const cF=new THREE.Vector3(), cR=new THREE.Vector3(), cU=new THREE.Vector3(), cP=new THREE.Vector3();
+function camBasis(){ const cy=Math.cos(view.yaw), sy=Math.sin(view.yaw), cp=Math.cos(view.pitch), sp=Math.sin(view.pitch);
+  cP.set(sy*cp,sp,cy*cp).multiplyScalar(view.dist); cF.copy(cP).multiplyScalar(-1).normalize(); cR.crossVectors(cF,new THREE.Vector3(0,1,0)).normalize(); cU.crossVectors(cR,cF); }
+let RW=1, RH=1;
+function resize(){ const w=innerWidth,h=innerHeight, pr=Math.min(1,devicePixelRatio||1)*(qual<=1?.75:1); renderer.setPixelRatio(pr); renderer.setSize(w,h,false); RW=Math.round(w*pr); RH=Math.round(h*pr); }
+addEventListener('resize',resize);
+function draw(){ camBasis(); pass(M.shade,shT);
+  const u=M.view.uniforms; u.uD.value=den.a.texture; u.uSh.value=shT.texture; u.uCam.value.copy(cP); u.uF.value.copy(cF); u.uR.value.copy(cR); u.uU.value.copy(cU); u.uL.value.copy(LIGHT);
+  const th=Math.tan(FOV/2); u.uTan.value.set(th*RW/RH,th); u.uRes.value.set(RW,RH); pass(M.view,null); }
+
+const cv=renderer.domElement; let ptr=null;
+cv.addEventListener('pointerdown',e=>{ cv.setPointerCapture(e.pointerId); ptr={x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,moved:false}; });
+cv.addEventListener('pointermove',e=>{ if(!ptr) return; if(!ptr.moved&&Math.hypot(e.clientX-ptr.x0,e.clientY-ptr.y0)<7) return; ptr.moved=true;
+  view.yawT-=(e.clientX-ptr.x)/innerWidth*3.2; view.pitchT=clamp(view.pitchT+(e.clientY-ptr.y)/innerHeight*1.6,-.5,.7); ptr.x=e.clientX; ptr.y=e.clientY; });
+/* a click pours ink where it lands on the upright plane through the middle of the box that faces the viewer */
+cv.addEventListener('pointerup',e=>{ if(ptr&&!ptr.moved){ camBasis(); const th=Math.tan(FOV/2), nx=(e.clientX/innerWidth*2-1)*th*innerWidth/innerHeight, ny=(1-e.clientY/innerHeight*2)*th;
+    const rd=new THREE.Vector3().copy(cF).addScaledVector(cR,nx).addScaledVector(cU,ny).normalize(), t=-cP.dot(cF)/rd.dot(cF), h=new THREE.Vector3().copy(cP).addScaledVector(rd,t);
+    pour(h.x/SZ[0]+.5,h.y/SZ[1]+.5,h.z/SZ[2]+.5,.7+.5*Math.random()); } ptr=null; });
+cv.addEventListener('pointercancel',()=>ptr=null);
+cv.addEventListener('wheel',e=>{ e.preventDefault(); view.distT=clamp(view.distT*Math.exp(e.deltaY*.0012),1.5,4.5); },{passive:false});
+
+/* ---------------- controls ---------------- */
+function showInk(){ $('#col').textContent='Next ink: '+INKS[inkN%INKS.length][0]; }
+function setAuto(v){ auto=v; nextAuto=simT+.4; $('#auto').textContent='Auto pours: '+(auto?'on':'off'); }
+$('#auto').onclick=()=>setAuto(!auto);
+$('#col').onclick=()=>{ inkN++; showInk(); };
+$('#clr').onclick=()=>reset();
+$('#q').oninput=e=>{ qual=+e.target.value; resize(); reset(); };
+addEventListener('keydown',e=>{ if(e.key==='a'||e.key==='A') setAuto(!auto); if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='x'||e.key==='X') reset(); });
+
+/* ---------------- start and frame loop ---------------- */
+if(innerWidth<700) qual=1;
+if(QS.get('q')!=null) qual=clamp(+QS.get('q')|0,0,4);
+$('#q').value=Math.max(1,qual);
+M.shade.uniforms.uL.value.copy(LIGHT);
+if(!FLOAT_OK) $('#tip').textContent='This browser cannot draw to float textures, so the ink cannot run here.';
+resize(); reset(); showInk();
+let last=performance.now(), acc=0, fps=60, hold=QS.has('hold');
+function frame(now){ requestAnimationFrame(frame); const dt=Math.min(.05,(now-last)/1000); last=now; fps+=(1/Math.max(dt,1e-3)-fps)*.05;
+  const k=Math.min(1,dt*2.67); view.yaw+=(view.yawT-view.yaw)*k; view.pitch+=(view.pitchT-view.pitch)*k; view.dist+=(view.distT-view.dist)*k;
+  if(hold) return;
+  acc+=dt; let n=0; while(acc>=DT&&n<2){ step(); acc-=DT; n++; } if(acc>DT*3) acc=0;
+  M.shade.uniforms.uD.value=den.a.texture; draw();
+  $('#hud').textContent='Ink lab  ·  first pass: ink in water, 3D\n'+VN.join('×')+' flow, '+DN.join('×')+' ink  ·  '+fps.toFixed(0)+' fps'; }
+requestAnimationFrame(frame);
+
+/* test hook */
+window.__lab={M,pour,reset,setAuto,view,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },draw(){ view.yaw=view.yawT; view.pitch=view.pitchT; view.dist=view.distT; M.shade.uniforms.uD.value=den.a.texture; draw(); },run(){ hold=false; },info:()=>({VN,DN,FLOAT_OK,simT,pours:pours.length,RW,RH})};
+</script>
+</body></html>
