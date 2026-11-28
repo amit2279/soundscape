@@ -1,6 +1,6 @@
 import sys, time, subprocess, re
 from playwright.sync_api import sync_playwright
-src=open('/home/claude/amit2279/soundscape/soap-bubble.html').read()
+src=open('/home/claude/soundscape/soap-bubble.html').read()
 src=src.replace('https://cdn.jsdelivr.net/npm/three@0.147.0/','node_modules/three/')
 open('/home/claude/lt/lab.html','w').write(src)
 import os; Q=os.environ.get('Q','2')

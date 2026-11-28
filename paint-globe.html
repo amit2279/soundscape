@@ -42,7 +42,7 @@ const MIX=0;           /* how much moving liquid mixes into what it crosses */
 const FADE=.0035;       /* global dye fade, 1/s, when beads only come from clicks */
 const FADE_AUTO=.028;   /* faster while beads drop by themselves, so old colour makes room */
 const NBURST=6;
-const QUAL=[[160,512],[224,768],[288,1024],[352,1280],[416,1536]];   /* [velocity, dye] size on the short side */
+const QUAL=[[224,768],[320,1088],[416,1472],[512,1792],[608,2048]];   /* [velocity, dye] size on the short side */
 
 const NP=6;   /* paints in use (room for 8) */
 const PALS=[
@@ -96,7 +96,7 @@ M.force=mat(`uniform sampler2D uV,uCurl,uDye; uniform vec2 uTx; uniform float uD
 ${NOISE}${SOL}
 float q(vec2 uv){ return 1.-exp(-1.1*texture2D(uDye,uv).a); }
 /* the slow wide currents, made to join up with themselves round the globe (they are read off a circle, not a line) */
-float psi(vec2 p){ float th=p.x/uAsp*6.2831853; return fb(vec2(cos(th)*1.3+uTime*.035,p.y*2.2))+fb(vec2(sin(th)*1.3+5.2,p.y*2.2+uTime*.03)); }
+float psi(vec2 p){ float th=p.x/uAsp*6.2831853; return fb(vec2(cos(th)*.7+uTime*.035,p.y*4.4))+fb(vec2(sin(th)*.7+5.2,p.y*4.4+uTime*.03)); }
 float an(float th,float sd,float K){ float x=(th/6.2831853+.5)*K, i=floor(x), f=fract(x); f=f*f*(3.-2.*f); return mix(h1(mod(i,K)+sd*17.3+K),h1(mod(i+1.,K)+sd*17.3+K),f); }
 void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
   float cL=texture2D(uCurl,vUv-vec2(uTx.x,0.)).x, cR=texture2D(uCurl,vUv+vec2(uTx.x,0.)).x, cB=texture2D(uCurl,vUv-vec2(0.,uTx.y)).x, cT=texture2D(uCurl,vUv+vec2(0.,uTx.y)).x, c=texture2D(uCurl,vUv).x;
@@ -112,7 +112,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
   float e=.004; vec2 pn=p*46.+uTime*.15; float n0=fb(pn), nx=fb(pn+vec2(e*46.,0.)), ny=fb(pn+vec2(0.,e*46.));
   f+=vec2(ny-n0,-(nx-n0))/e*edge*sp*uCn;
   /* ambient drift, always on, very slow */
-  float a0=psi(p), ax=psi(p+vec2(.05,0.)), ay=psi(p+vec2(0.,.05));
+  float a0=psi(p), ax=psi(p+vec2(.025,0.)), ay=psi(p+vec2(0.,.025));
   f+=vec2(ay-a0,-(ax-a0))*uAmb;
   v+=f*uDt; v/=1.+uDrag*uDt;
   /* inside a closed shape the liquid is a little stickier and grips the walls: each cell leans towards its neighbours (a wall counts as still).
@@ -127,7 +127,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
 M.src=mat(`uniform sampler2D uDye; uniform vec2 uTx; uniform float uAsp,uKap,uHref;
 ${NOISE}${SOL}
 void main(){ vec2 o=uTx*.5; float h=(texture2D(uDye,vUv+o).a+texture2D(uDye,vUv-o).a+texture2D(uDye,vUv+vec2(o.x,-o.y)).a+texture2D(uDye,vUv+vec2(-o.x,o.y)).a)*.25;
-  float mth=vUv.x*6.2831853; float mob=.3+1.4*fb(vec2(cos(mth)*2.+vUv.y*5.,sin(mth)*2.+3.1));   /* uneven liquid: a burst leans, it is never a clean circle */
+  float mth=vUv.x*6.2831853; float mob=.3+1.4*fb(vec2(cos(mth)*2.+vUv.y*10.,sin(mth)*2.+3.1));   /* uneven liquid: a burst leans, it is never a clean circle */
   float fluid=1.-sol(vUv);
   gl_FragColor=vec4(min(uKap*max(h-uHref,0.)*mob,45.)*fluid,fluid,0.,1.); }`,{...W,uDye:tx(),uTx:S.uTx,uAsp:S.uAsp,uKap:fl(KAP),uHref:fl(HREF)});
 
@@ -193,7 +193,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy;
 M.splat=mat(`uniform sampler2D uDye; uniform float uAsp,uR,uAmt,uSoft,uSeed,uMode,uS0,uRings,uXs; uniform vec2 uP; uniform vec4 uVal;
 ${NOISE}${SOL}
 void main(){ vec2 p=vUv*vec2(uAsp,1.), d=p-uP; d.x=mod(d.x+uAsp*.5,uAsp)-uAsp*.5;   /* the short way round */
-  p=uP+d; d.x*=uXs;   /* nearer a pole the picture is squeezed sideways on the globe, so the footprint is stretched to stay round there */
+  p=uP+d; d*=uXs;   /* nearer a pole the picture is drawn larger for the same patch of globe, so the footprint is enlarged to match */
   float th=atan(d.y,d.x);
   float rr=uR*(1.+.14*(vn(vec2(th*1.6+uSeed,uSeed))-.5)+.25*uSoft*(fb(p*3.+uSeed)-.5));
   float x=length(d)/rr, fl=1.-sol(vUv);
@@ -206,7 +206,7 @@ void main(){ vec2 p=vUv*vec2(uAsp,1.), d=p-uP; d.x=mod(d.x+uAsp*.5,uAsp)-uAsp*.5
 
 /* a finger in the liquid: along the stroke from uA to uB the liquid is taken along at the finger's speed, fading out over a fingertip's width */
 M.stir=mat(`uniform sampler2D uV; uniform float uAsp,uR,uXs; uniform vec2 uA,uB,uVel;
-void main(){ vec2 v=texture2D(uV,vUv).xy, pa=vUv*vec2(uAsp,1.)-uA, ab=uB-uA; pa.x=mod(pa.x+uAsp*.5,uAsp)-uAsp*.5; float t=clamp(dot(pa,ab)/max(dot(ab,ab),1e-8),0.,1.); vec2 d=pa-ab*t; d.x*=uXs;
+void main(){ vec2 v=texture2D(uV,vUv).xy, pa=vUv*vec2(uAsp,1.)-uA, ab=uB-uA; pa.x=mod(pa.x+uAsp*.5,uAsp)-uAsp*.5; float t=clamp(dot(pa,ab)/max(dot(ab,ab),1e-8),0.,1.); vec2 d=pa-ab*t; d*=uXs;
   gl_FragColor=vec4(mix(v,uVel,.85*exp(-dot(d,d)/(uR*uR))),0.,1.); }`,{uV:tx(),uAsp:S.uAsp,uR:fl(.03),uXs:fl(1),uA:v2(),uB:v2(),uVel:v2()});
 
 M.copy=mat(`uniform sampler2D uT; void main(){ gl_FragColor=texture2D(uT,vUv); }`,{uT:tx()});
@@ -369,27 +369,27 @@ function setShapes(mk,ok){ if(mk!=null) maskKind=mk; if(ok!=null) objKind=ok; bu
   reset(); $('#msk').value=maskKind; $('#obj').value=objKind; }
 
 /* pour paint number ci: r = radius, amt = thickness added, soft = how soft the pile's edge is, rings = layers from centre to rim */
-function splat(x,y,r,amt,ci,soft,seed,rings){ const u=M.splat.uniforms; u.uP.value.set(x,y); u.uXs.value=r>1?1:Math.max(.3,Math.cos((y-.5)*Math.PI)); u.uR.value=r; u.uAmt.value=amt; u.uSoft.value=soft; u.uSeed.value=seed;
+function splat(x,y,r,amt,ci,soft,seed,rings,keep){ const u=M.splat.uniforms; u.uP.value.set(x,y); u.uXs.value=keep?Math.max(.1,sech(y)):1;   /* keep: the same size on the globe wherever it lands */ u.uR.value=r; u.uAmt.value=amt; u.uSoft.value=soft; u.uSeed.value=seed;
   u.uMode.value=0; u.uVal.value.set(ci===0?1:0,ci===1?1:0,ci===2?1:0,ci===3?1:0); u.uDye.value=wa.a.texture; pass(M.splat,wa.b); wa.swap();
   u.uVal.value.set(ci===4?1:0,ci===5?1:0,ci===6?1:0,ci===7?1:0); u.uDye.value=wb.a.texture; pass(M.splat,wb.b); wb.swap();
   u.uMode.value=1; u.uS0.value=(Math.random()-.5)*3; u.uRings.value=rings; u.uDye.value=dye.a.texture; pass(M.splat,dye.b); dye.swap(); }
 
 const bursts=[];   /* recent beads: {x,y,seed,t} */
 /* a bead: a small, tall pile of one pigment. x, y in domain units (y 0..1, x 0..DA). str about 0.5 to 1.5. */
-function burst(x,y,str,ci){ x=((x%DA)+DA)%DA; y=clamp(y,.07,.93); str=str==null?1:str; if(ci==null){ ci=pigN%NP; pigN++; }
+function burst(x,y,str,ci){ x=((x%DA)+DA)%DA; y=clamp(y,.05,.95); str=str==null?1:str; if(ci==null){ ci=pigN%NP; pigN++; }
   const seed=Math.random()*90+1;
-  splat(x,y,.055*Math.sqrt(.6+.4*str),18*str,ci%NP,.22,seed,2.5+2.5*Math.random());
+  splat(x,y,.0275*Math.sqrt(.6+.4*str),18*str,ci%NP,.22,seed,2.5+2.5*Math.random(),true);
   bursts.unshift({x,y,seed,t:simT}); bursts.length=Math.min(bursts.length,NBURST); return ci; }
 
 /* start: the whole surface is covered. One paint everywhere, then broad pools of the others on top, each with its own rings. */
 function seedPools(){ let sd=Math.random()*50; splat(DA/2,.5,6,.3,0,.01,1,22);
-  for(let i=0;i<18;i++){ splat(Math.random()*DA,Math.random(),.16+.24*Math.random(),.06+.1*Math.random(),(i+1)%NP,.6,sd+=3.7,3+4*Math.random()); } }
+  for(let i=0;i<40;i++){ splat(Math.random()*DA,Math.random(),.08+.12*Math.random(),.06+.1*Math.random(),(i+1)%NP,.6,sd+=3.7,3+4*Math.random()); } }
 function reset(){ alloc(qual,false); bursts.length=0; seedPools(); }
 
 /* auto drops: beads on their own clock (simulation time), in turn near the centre, where they pile into each other and blend, and down the two sides */
 let auto=false, nextAuto=.9, autoN=0;
 const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
-function autoDrop(){ burst(Math.random()*DA,.2+.6*Math.random(),.6+.5*Math.random()); nextAuto=simT+1.6+1.6*Math.random(); }
+function autoDrop(){ burst(Math.random()*DA,mercJS(.5+Math.asin(1.8*Math.random()-.9)/Math.PI),   /* anywhere on the globe, evenly, short of the poles */.6+.5*Math.random()); nextAuto=simT+1.6+1.6*Math.random(); }
 function step(){ const dt=DT; simT+=dt; stepN++; S.uTime.value=simT; let u;
   if(auto&&simT>=nextAuto) autoDrop();
   if(cyc&&simT>=nextPal){ setPal(pal+1); nextPal=simT+PAL_EVERY; }
@@ -412,19 +412,27 @@ function step(){ const dt=DT; simT+=dt; stepN++; S.uTime.value=simT; let u;
 /* ---------------- the room: a globe that gives off light, its halo, and the floor it lights ---------------- */
 const view={yaw:.5,pitch:.16,dist:4.6,yawT:.5,pitchT:.16,distT:4.6,fov:34,fovT:34,inside:false,outDist:4.6}; let SA=1;
 function span(){ return [DA,1]; } function clampView(){}
+const MERC=`float merc(float v){ float phi=(clamp(v,.0278,.9722)-.5)*3.14159265; return .5+log(tan(.78539816+.5*phi))/6.2831853; }
+`;
+const mercJS=v=>.5+Math.log(Math.tan(Math.PI/4+.5*(clamp(v,.0278,.9722)-.5)*Math.PI))/(2*Math.PI);   /* globe latitude (0..1) to picture height (0..1) */
+const sech=y=>1/Math.cosh((y-.5)*2*Math.PI);   /* at picture height y, how much smaller things are on the globe than at the equator */
 const scene3=new THREE.Scene(), cam3=new THREE.PerspectiveCamera(34,1,.1,100);
 const GU={uTrans:fl(0),uTex:tx(),uH:tx(),uHTx:v2(),uBump:fl(.011),uGloss:fl(.5),uL1:{value:new THREE.Vector3(-.55,.62,.56).normalize()},uL2:{value:new THREE.Vector3(.8,.1,.59).normalize()}};
 const globeMat=o=>new THREE.ShaderMaterial({...o,uniforms:GU,
   vertexShader:`varying vec2 vUv; varying vec3 vN,vP,vT,vB;
 void main(){ vUv=uv; vec3 n=normalize(normal), t=normalize(cross(vec3(0.,1.,0.),n)+vec3(1e-5,0.,0.)), b=cross(n,t); mat3 m=mat3(modelMatrix);   /* t points east, b north */
   vN=normalize(m*n); vT=normalize(m*t); vB=normalize(m*b); vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-  fragmentShader:`precision highp float; uniform sampler2D uTex,uH; uniform vec2 uHTx; uniform float uBump,uGloss,uTrans; uniform vec3 uL1,uL2; varying vec2 vUv; varying vec3 vN,vP,vT,vB;
-void main(){ float face=gl_FrontFacing?1.:-1.; vec3 N=normalize(vN)*face, V=normalize(cameraPosition-vP);   /* seen from inside, the surface faces inward */ vec3 col=texture2D(uTex,vUv).rgb;
+  fragmentShader:`precision highp float;
+${MERC}uniform sampler2D uTex,uH; uniform vec2 uHTx; uniform float uBump,uGloss,uTrans; uniform vec3 uL1,uL2; varying vec2 vUv; varying vec3 vN,vP,vT,vB;
+void main(){ float face=gl_FrontFacing?1.:-1.; vec3 N=normalize(vN)*face, V=normalize(cameraPosition-vP);   /* seen from inside, the surface faces inward */ vec3 col=vec3(0.);
   /* the paint's own surface, tilting the globe's: same height as the flat lab, turned into east and north slopes */
-  vec2 o=uHTx*1.5; vec2 g=vec2(texture2D(uH,vUv+vec2(o.x,0.)).r-texture2D(uH,vUv-vec2(o.x,0.)).r,texture2D(uH,vUv+vec2(0.,o.y)).r-texture2D(uH,vUv-vec2(0.,o.y)).r)/(2.*o.y);
-  float cl=max(sin(vUv.y*3.14159265),.2);
-  vec3 n=normalize(N-(normalize(vT)*g.x/cl+normalize(vB)*g.y)*uBump), r=reflect(-V,n);
+  vec2 um=vec2(vUv.x,merc(vUv.y)); float cap=smoothstep(.95,.972,abs(vUv.y*2.-1.));   /* um: where this point of the globe is in the picture. cap: the last few degrees at each pole */
+  vec2 o=uHTx*1.5; vec2 g=vec2(texture2D(uH,um+vec2(o.x,0.)).r-texture2D(uH,um-vec2(o.x,0.)).r,texture2D(uH,um+vec2(0.,o.y)).r-texture2D(uH,um-vec2(0.,o.y)).r)/(2.*o.y);
+  float cl=max(sin(vUv.y*3.14159265),.1);
+  vec3 n=normalize(N-(normalize(vT)*g.x+normalize(vB)*g.y)*uBump*.5/cl*(1.-cap)), r=reflect(-V,n);
   float ndv=max(dot(N,V),0.);
+  col=texture2D(uTex,um).rgb;
+  if(cap>0.){ float yc=vUv.y>.5?.985:.015; vec3 a=vec3(0.); for(int i=0;i<6;i++) a+=texture2D(uTex,vec2((float(i)+.5)/6.,yc),5.).rgb; col=mix(col,a/6.,cap); }   /* the cap: the calm average of the paint that reaches it */
   vec3 c=col*mix(.8,1.04,pow(ndv,.5));   /* the paint is the light source; it only dims a little towards the edge so the ball reads as round */
   /* two soft lights in the room, mirrored in the wet paint */
   float E=1.3*smoothstep(.80,.97,dot(r,uL1))+.5*smoothstep(.88,.985,dot(r,uL2))+.05*smoothstep(-.3,.9,r.y);
@@ -448,9 +456,10 @@ halo.renderOrder=-1; scene3.add(halo);
 const FLOOR_Y=-1.75;
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShaderMaterial({uniforms:{uTex:GU.uTex,uCtr:{value:new THREE.Vector3()},uSpin:fl(0)},extensions:{derivatives:true},
   vertexShader:`varying vec3 vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-  fragmentShader:`precision highp float; uniform sampler2D uTex; uniform vec3 uCtr; uniform float uSpin; varying vec3 vP;
+  fragmentShader:`precision highp float;
+${MERC}uniform sampler2D uTex; uniform vec3 uCtr; uniform float uSpin; varying vec3 vP;
 void main(){ vec3 dv=vP-uCtr; float dist=length(dv); vec3 dir=dv/dist; float cs=cos(uSpin), sn=sin(uSpin); vec3 dl=vec3(cs*dir.x-sn*dir.z,dir.y,sn*dir.x+cs*dir.z);
-  float u1=atan(dl.z,-dl.x)/6.2831853, u2=fract(u1), v=1.-acos(clamp(dl.y,-1.,1.))/3.14159265;
+  float u1=atan(dl.z,-dl.x)/6.2831853, u2=fract(u1), v=merc(1.-acos(clamp(dl.y,-1.,1.))/3.14159265);
   /* the wrap-round join would show as a line; read the picture both ways and keep the one that is smooth here */
   vec3 col=mix(texture2D(uTex,vec2(u2,v),4.3).rgb,texture2D(uTex,vec2(u1,v),4.3).rgb,step(fwidth(u1),fwidth(u2)+1e-6));
   col=mix(vec3(dot(col,vec3(.3,.59,.11))),col,1.35);   /* a little more colour in the light than in the paint average */
@@ -471,7 +480,7 @@ function setInside(v){ if(v===view.inside) return; view.inside=v; if(v){ view.ou
 /* pointer, as in the paint lab wherever it touches the globe: a click on the globe pours, a drag across the globe stirs the paint like a finger.
    A drag that starts in the dark beside the globe turns the view; so does Shift-drag or right-drag anywhere (for when the globe fills the screen). */
 const cv=renderer.domElement, ray=new THREE.Raycaster(), ndc=new THREE.Vector2(); let drag=null;
-function hitUV(e){ ndc.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2); ray.setFromCamera(ndc,cam3); const h=ray.intersectObject(view.dist<1?globeBack:globe,false)[0]; return h&&h.uv?h.uv:null; }
+function hitUV(e){ ndc.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2); ray.setFromCamera(ndc,cam3); const h=ray.intersectObject(view.dist<1?globeBack:globe,false)[0]; return h&&h.uv?new THREE.Vector2(h.uv.x,mercJS(h.uv.y)):null; }
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{ cv.setPointerCapture(e.pointerId); const mod=e.shiftKey||e.button===1||e.button===2, uv=(view.inside?mod:!mod)?hitUV(e):null;   /* inside, everything in view is paint, so plain drag looks around and the modifier stirs */
   drag={id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,moved:false,stir:!!uv,px:uv?uv.x*DA:0,py:uv?uv.y:0,ux:uv?uv.x*DA:0,uy:uv?uv.y:0}; });
@@ -485,7 +494,7 @@ cv.addEventListener('pointercancel',()=>drag=null);
 /* once a frame: a stirring finger pushes the paint along its stroke on the globe (the short way round the join) */
 function stir(dt){ const f=drag; if(!f||!f.stir||!f.moved) return; let dx=f.ux-f.px; const dy=f.uy-f.py; if(dx>DA/2) dx-=DA; if(dx<-DA/2) dx+=DA; if(dx*dx+dy*dy<1e-9) return;
   let vx=dx/Math.max(dt,1/120), vy=dy/Math.max(dt,1/120); const sp=Math.hypot(vx,vy), mx=1.6; if(sp>mx){ vx*=mx/sp; vy*=mx/sp; }
-  const u=M.stir.uniforms; u.uV.value=vel.a.texture; u.uA.value.set(f.px,f.py); u.uB.value.set(f.px+dx,f.py+dy); u.uVel.value.set(vx,vy); u.uR.value=.03; u.uXs.value=Math.max(.3,Math.cos((f.py-.5)*Math.PI)); pass(M.stir,vel.b); vel.swap();
+  const u=M.stir.uniforms; u.uV.value=vel.a.texture; u.uA.value.set(f.px,f.py); u.uB.value.set(f.px+dx,f.py+dy); u.uVel.value.set(vx,vy); u.uR.value=.015; u.uXs.value=Math.max(.1,sech(f.py)); pass(M.stir,vel.b); vel.swap();
   f.px=f.ux; f.py=f.uy; }
 cv.addEventListener('wheel',e=>{ e.preventDefault(); if(view.inside) view.fovT=clamp(view.fovT*Math.exp(e.deltaY*.0012),35,105); else view.distT=clamp(view.distT*Math.exp(e.deltaY*.0012),2.4,9); },{passive:false});
 /* the globe turns slowly by itself unless switched off (eased in and out), and floats: a slow, small rise and fall */
@@ -514,7 +523,7 @@ function setSpeed(v){ speedV=v<=.5?v*2:1+(v-.5)*4; }
 $('#spd').oninput=e=>setSpeed(+e.target.value/100);
 /* Flow: slow, wide currents wandering over the surface (as if the board were being tilted). They shear the pools so the layers draw out into long lines.
    The push is scaled with the paint's resistance, so Flow sets a speed whatever the Density. */
-function applyFlow(){ M.force.uniforms.uAmb.value=flowV*(1.4+6*densV)*1.7; }
+function applyFlow(){ M.force.uniforms.uAmb.value=flowV*(1.4+6*densV)*.85; }
 function setDensity(d){ densV=d; M.src.uniforms.uKap.value=1.7-1.25*d; M.force.uniforms.uDrag.value=1.4+6*d; applyFlow(); }
 function setFlow(v){ flowV=v; applyFlow(); }
 $('#flo').oninput=e=>setFlow(+e.target.value/100);
@@ -545,7 +554,11 @@ $('#img').onchange=e=>{ const fi=e.target.files[0]; if(!fi) return; const im=new
 addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='s'||e.key==='S') setSpin(!spin); if(e.key==='i'||e.key==='I') setInside(!view.inside); if(e.key==='a'||e.key==='A') setAuto(!auto); });
 
 /* ---------------- start and frame loop ---------------- */
-DA=2; resize();   /* the paint picture is twice as wide as it is high: once round the globe, pole to pole */
+DA=1; resize();
+/* How the picture is wrapped on the globe. It used to be laid on like a plain world map (even steps of latitude), which squeezes everything sideways
+   near the poles: round pools became streaks running into a point. Now it is wrapped like a Mercator chart: sideways and up-down are stretched by the
+   same amount at every latitude, so a round pool in the picture is round on the globe wherever it is, only smaller towards the poles. The picture is
+   square (once round = its width) and reaches 85 degrees north and south; the last 5 degrees are a small smooth cap. */
 if(innerWidth<700) qual=2;
 const QS=new URLSearchParams(location.search); if(QS.get('q')) qual=clamp(+QS.get('q')|0,1,5);   /* ?q=1..5 sets quality, ?hold starts paused (for tests) */
 $('#q').value=qual;
