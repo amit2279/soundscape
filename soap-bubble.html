@@ -4,18 +4,46 @@
 <style>
 html,body{margin:0;height:100%;background:#000;color:#f1ecf5;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
-#tip{opacity:.8}
-#bar{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2;background:rgba(10,12,20,.6);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;backdrop-filter:blur(8px)}
-button{font:inherit;color:#fff;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:6px 12px;cursor:pointer;white-space:nowrap}
-button:hover{background:rgba(255,255,255,.2)}
-select,#txt{font:inherit;color:#fff;background:rgba(20,20,34,.9);border:1px solid rgba(255,255,255,.2);border-radius:9px;padding:5px 8px}
-#txt{width:9em}
-#bar label{display:flex;gap:8px;align-items:center;white-space:nowrap}
-#bar .sp{flex:1}
+#panel{position:fixed;top:12px;right:12px;width:232px;max-height:calc(100% - 24px);box-sizing:border-box;overflow:auto;z-index:2;background:rgba(8,9,14,.74);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:4px 14px 12px;backdrop-filter:blur(10px);scrollbar-width:thin}
+#panel h3{margin:14px 0 7px;padding-top:10px;border-top:1px solid rgba(255,255,255,.1);font-size:10px;font-weight:400;letter-spacing:.16em;text-transform:uppercase;opacity:.5}
+#panel h3:first-child{border-top:0;margin-top:4px}
+#panel .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#panel .btns .wide{grid-column:1/3}
+#panel .row{display:grid;grid-template-columns:1fr auto;gap:1px 8px;margin:7px 0 0;cursor:default}
+#panel .row b{font-weight:400;opacity:.5;font-variant-numeric:tabular-nums}
+#panel .row input{grid-column:1/3;width:100%;margin:2px 0 0;accent-color:#a9c1ff}
+#tip{margin:12px 0 0;opacity:.5;font-size:11px;line-height:1.5}
+button{font:inherit;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:9px;padding:6px 8px;cursor:pointer;white-space:nowrap}
+button:hover{background:rgba(255,255,255,.18)}
+#show{display:none;position:fixed;top:12px;right:12px;z-index:2;opacity:.28}
+#show:hover{opacity:1}
+body.bare #panel,body.bare #hud{display:none}
+body.bare #show{display:block}
+@media (max-width:700px){#panel{width:190px;font-size:12px}}
 #hud{position:fixed;left:14px;top:12px;z-index:2;text-shadow:0 1px 3px #000,0 0 8px #000;white-space:pre;pointer-events:none;opacity:.75}
 </style></head><body>
 <div id="hud"></div>
-<div id="bar"><button id="ins" title="Go to the centre of the globe and look out, or back outside (I)">View: outside</button><button id="spn" title="The globe turns slowly by itself (S)">Spin: on</button><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button><button id="col" title="Next colour set (C)">Colours: pour</button><button id="cyc" title="Colour sets change by themselves (V)">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: on</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="30"></label><label title="How many colour bands the film shows from top to bottom">Bands <input id="bnd" type="range" min="0" max="100" value="33"></label><label title="How hard the edge between one colour and the next is">Sharpness <input id="shp" type="range" min="0" max="100" value="75"></label><label title="How strongly the small circles riding the film show">Circles <input id="cir" type="range" min="0" max="100" value="50"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="50"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label title="Lets the far side of the globe show through the near side">See-through <input id="trn" type="range" min="0" max="100" value="8"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the seam between two paints is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip">On the bubble: click touches the film, drag stirs. Beside it: drag turns the view (or Shift-drag anywhere). Scroll: zoom.</span></div>
+<div id="panel">
+<h3>View</h3>
+<div class="btns"><button id="ins" title="Go to the centre of the bubble and look out, or back outside (I)">View: outside</button><button id="spn" title="The bubble turns slowly by itself (S)">Spin: on</button></div>
+<label class="row" title="Lets the far side of the bubble show through the near side"><span>See-through</span><b data-for="trn"></b><input id="trn" type="range" min="0" max="100" value="8"></label>
+<label class="row" title="How strongly the film mirrors the lights"><span>Shine</span><b data-for="shi"></b><input id="shi" type="range" min="0" max="100" value="20"></label>
+<h3>Film</h3>
+<label class="row" title="How many colour bands the film shows from top to bottom"><span>Bands</span><b data-for="bnd"></b><input id="bnd" type="range" min="0" max="100" value="48"></label>
+<label class="row" title="How hard the edge between one colour and the next is"><span>Sharpness</span><b data-for="shp"></b><input id="shp" type="range" min="0" max="100" value="75"></label>
+<label class="row" title="How strongly the small circles riding the film show"><span>Circles</span><b data-for="cir"></b><input id="cir" type="range" min="0" max="100" value="100"></label>
+<h3>Motion</h3>
+<label class="row" title="How thick and slow the film is"><span>Density</span><b data-for="den"></b><input id="den" type="range" min="0" max="100" value="30"></label>
+<label class="row" title="Slow wide currents across the film"><span>Flow</span><b data-for="flo"></b><input id="flo" type="range" min="0" max="100" value="50"></label>
+<label class="row" title="How fast everything moves. The flow itself stays the same."><span>Speed</span><b data-for="spd"></b><input id="spd" type="range" min="0" max="100" value="50"></label>
+<div class="btns" style="margin-top:10px"><button id="auto" title="Drops land by themselves (A)">Auto drops: on</button><button id="clr" title="Start again with a fresh film (X)">Clear</button></div>
+<h3>Display</h3>
+<label class="row" title="Detail of the simulation. Lower it if motion stutters."><span>Quality</span><b data-for="q"></b><input id="q" type="range" min="1" max="5" step="1" value="3"></label>
+<div class="btns" style="margin-top:10px"><button id="rst" title="Put every slider back to its starting value">Reset</button><button id="hide" title="Hide all controls and text (H)">Hide</button></div>
+<p id="tip">On the bubble: click touches the film, drag stirs. Beside it: drag turns the view (or Shift-drag anywhere). Scroll: zoom.</p>
+</div>
+<button id="show" title="Show the controls (H)">Controls</button>
+<div hidden><button id="fin"></button><button id="col"></button><button id="cyc"></button><label><select id="msk"><option value="none">none</option></select></label><label><select id="obj"><option value="none">none</option></select></label><input id="txt" type="text"><input id="img" type="file"><label><input id="lin" type="range" min="0" max="100" value="50"></label><label><input id="thk" type="range" min="0" max="100" value="44"></label><label><input id="rnd" type="range" min="0" max="100" value="33"></label><label><input id="crs" type="range" min="0" max="100" value="48"></label></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>
 /* The whole lab runs inside main(), which is only called once the page has a real size. Inside a chat panel the frame can start at 0 x 0;
@@ -594,7 +622,7 @@ setDensity(.3); setLines(.5); setFlow(.5);
 $('#bnd').oninput=e=>FU.uDk.value=22+78*(+e.target.value/100);
 $('#shp').oninput=e=>FU.uSharp.value=+e.target.value/100;
 $('#cir').oninput=e=>FU.uSpotAmt.value=6*(+e.target.value/100);
-for(const id of ['fin','col','cyc']) $('#'+id).style.display='none'; for(const id of ['lin','thk','rnd','crs']) $('#'+id).parentElement.style.display='none'; $('#shi').parentElement.className='';
+for(const id of ['fin','col','cyc']) $('#'+id).style.display='none'; for(const id of ['lin','thk','rnd','crs']) $('#'+id).parentElement.style.display='none';
 /* colour sets move on by themselves unless switched off; picking one by hand restarts the wait */
 let cyc=false, nextPal=16; const PAL_EVERY=16;
 function setCyc(v){ cyc=v; nextPal=simT+PAL_EVERY; $('#cyc').textContent='Change: '+(cyc?'auto':'off'); }
@@ -615,7 +643,7 @@ $('#img').onchange=e=>{ const fi=e.target.files[0]; if(!fi) return; const im=new
   im.onload=()=>{ URL.revokeObjectURL(url); if(imgFor==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } shapeUI(); };
   im.onerror=()=>{ URL.revokeObjectURL(url); $('#tip').textContent='That file could not be read as a picture.'; }; im.src=url; };
 /* a typed letter must not also trigger the keyboard shortcuts */
-addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='s'||e.key==='S') setSpin(!spin); if(e.key==='i'||e.key==='I') setInside(!view.inside); if(e.key==='a'||e.key==='A') setAuto(!auto); });
+addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='s'||e.key==='S') setSpin(!spin); if(e.key==='i'||e.key==='I') setInside(!view.inside); if(e.key==='h'||e.key==='H') setBare(!document.body.classList.contains('bare')); if(e.key==='a'||e.key==='A') setAuto(!auto); });
 
 /* ---------------- start and frame loop ---------------- */
 DA=1; resize();
@@ -629,6 +657,20 @@ $('#q').value=qual;
 if(!FLOAT_OK) $('#tip').textContent='This browser cannot draw to float textures, so the liquid cannot run here.';
 buildMask(); S.uClosed.value=1; S.uWalls.value=0; reset();
 for(const id of ['msk','obj']) $('#'+id).parentElement.style.display='none';   /* no masks or objects on the globe */
+/* ---------------- the panel: read-outs, remembered settings, hide ---------------- */
+const DEF={den:30,bnd:48,shp:75,cir:100,flo:50,spd:50,trn:8,shi:20};   /* the starting values (the owner's own settings, 29 Nov) */
+const KEY='soap-bubble.settings.1';
+/* settings are remembered in this browser only; if the browser will not store them, the page simply starts from the values above */
+function readSaved(){ try{ return JSON.parse(localStorage.getItem(KEY)||'{}')||{}; }catch(e){ return {}; } }
+function saveSettings(){ try{ const o={spin,auto}; for(const k in DEF) o[k]=+$('#'+k).value; localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){} }
+function showVals(){ document.querySelectorAll('#panel b[data-for]').forEach(b=>{ b.textContent=$('#'+b.dataset.for).value; }); }
+function applySettings(o){ for(const k in DEF){ const el=$('#'+k); el.value=o[k]!=null?clamp(+o[k],0,100):DEF[k]; el.oninput({target:el}); } setSpin(o.spin!=null?!!o.spin:true); setAuto(o.auto!=null?!!o.auto:true); showVals(); }
+$('#panel').addEventListener('input',()=>{ showVals(); saveSettings(); });
+$('#panel').addEventListener('click',e=>{ if(e.target.tagName==='BUTTON') setTimeout(saveSettings,0); });
+$('#rst').onclick=()=>{ applySettings({}); setTimeout(()=>{ try{ localStorage.removeItem(KEY); }catch(e){} },0); };
+function setBare(v){ document.body.classList.toggle('bare',v); }
+$('#hide').onclick=()=>setBare(true); $('#show').onclick=()=>setBare(false);
+applySettings(readSaved());
 let last=performance.now(), acc=0, fps=60, hold=QS.has('hold'), frameN=0, diag='';
 function frame(now){ requestAnimationFrame(frame); const dt=Math.min(.05,(now-last)/1000); last=now; fps+=(1/Math.max(dt,1e-3)-fps)*.05;
   if(!hold){ stir(dt); acc+=dt*speedV; let n=0; while(acc>=DT&&n<6){ step(); acc-=DT; n++; } if(acc>DT*6) acc=0; }   /* Speed scales time itself: the same flow, played slower or faster */
