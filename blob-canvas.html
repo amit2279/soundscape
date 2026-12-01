@@ -15,7 +15,7 @@ select,#txt{font:inherit;color:#fff;background:rgba(20,20,34,.9);border:1px soli
 #hud{position:fixed;left:14px;top:12px;z-index:2;color:#3a3840;white-space:pre;pointer-events:none;opacity:.75}
 </style></head><body>
 <div id="hud"></div>
-<div id="bar"><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button><button id="mix" title="Which paints go into the next blob (M)">Mix: random</button><button id="col" style="display:none"></button><button id="cyc" title="Colour sets change by themselves (V)" style="display:none">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: off</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How big the next blob is">Size <input id="siz" type="range" min="0" max="100" value="50"></label><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="70"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="0"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the shadow a blob throws on the paper is">Shadow <input id="shd" type="range" min="0" max="100" value="30"></label><label class="wetc" title="How dark the rim of a blob is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip">Click the paper: drop a blob. Drag through paint: stir. Shift-drag: pan. Scroll: zoom.</span></div>
+<div id="bar"><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button> <button id="bru" title="What dragging does: stir the paint, or lay a line of paint like a loaded brush (B)">Drag: stir</button><button id="mix" title="Which paints go into the next blob (M)">Mix: random</button><button id="col" style="display:none"></button><button id="cyc" title="Colour sets change by themselves (V)" style="display:none">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: off</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How big the next blob is, and how wide the brush is">Size <input id="siz" type="range" min="0" max="100" value="50"></label><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="70"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="0"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the shadow a blob throws on the paper is">Shadow <input id="shd" type="range" min="0" max="100" value="30"></label><label class="wetc" title="How dark the rim of a blob is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip"><span id="hintd">Click the paper: drop a blob. Drag through paint: stir. B: brush.</span> Shift-drag: pan. Scroll: zoom.</span></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>
 /* The whole lab runs inside main(), which is only called once the page has a real size. Inside a chat panel the frame can start at 0 x 0;
@@ -235,6 +235,31 @@ void main(){ vec2 p=vUv*vec2(uAsp,1.), d=p-uP; float th=atan(d.y,d.x);
   gl_FragColor=o; }`,{...W,uDye:tx(),uAsp:S.uAsp,uR:fl(.03),uAmt:fl(1),uSoft:fl(.2),uSeed:fl(0),uMode:fl(0),uS0:fl(0),uRings:fl(5),uBase:fl(0),uMarb:fl(3),uTwist:fl(0),uKind:fl(0),uP:v2(),uFan:v2(),uIds:{value:new THREE.Vector4()},uCuts:{value:new THREE.Vector3()}});
 M.splat.extensions={derivatives:true};
 
+/* a brush loaded with thick paint: one short piece of a stroke, from uA to uB, half-width uR. Written into the same three textures as a drop.
+   The paints of the mix lie in streaks along the stroke, as bristles leave them: which paint is where depends on the place ACROSS the brush (s),
+   wandering slowly ALONG it (uLen is how far the stroke has already run, so the streaks carry on from one piece to the next).
+   Thickness is set, not added, so the overlap between one piece and the next does not pile up. */
+M.brush=mat(`uniform sampler2D uDye; uniform float uAsp,uR,uAmt,uSeed,uMode,uBase,uMarb,uLen,uS0; uniform vec2 uA,uB; uniform vec4 uIds; uniform vec3 uCuts;
+${NOISE}${SOL}
+void main(){ vec2 p=vUv*vec2(uAsp,1.), ab=uB-uA; float L=length(ab); vec2 dir=L>1e-6?ab/L:vec2(1.,0.);
+  float t=clamp(dot(p-uA,dir),0.,L); vec2 d=p-(uA+dir*t); float al=uLen+t;
+  float s=(dir.x*(p.y-uA.y)-dir.y*(p.x-uA.x))/uR;
+  float rr=uR*(1.+.1*(vn(vec2(al*9.,uSeed))-.5)), x=length(d)/rr, fl=1.-sol(vUv);
+  float cover=smoothstep(1.,.93,x)*fl;
+  /* only the first piece has a round start. Later pieces paint forward from their start only: their round back end would land on the piece before,
+     turned by the bend between them, and break the streaks into steps. */
+  if(uLen>0.) cover*=smoothstep(-.06,.02,dot(p-uA,dir)/uR);
+  float m=s*uMarb+(fb(vec2(al*5.,s*1.2)+uSeed)-.5)*2.4+(fb(vec2(al*16.,s*3.)+uSeed*2.)-.5)*.6;
+  vec4 o=texture2D(uDye,vUv);
+  if(uMode<.5){ float fr=fract(m*.5), e=max(fwidth(m*.5)*1.3,.012);
+    vec4 lo=vec4(0.,uCuts), hi=vec4(uCuts,1.), sg=vec4(0.);
+    for(int k=-1;k<=1;k++){ float g=fr+float(k); sg+=smoothstep(lo-e,lo+e,vec4(g))-smoothstep(hi-e,hi+e,vec4(g)); }
+    vec4 hot=vec4(0.); for(int j=0;j<4;j++){ float ch=uBase+float(j); hot[j]=dot(sg,vec4(lessThan(abs(uIds-ch),vec4(.5)))); }
+    o=mix(o,clamp(hot,0.,1.),cover); }
+  else { o.r=mix(o.r,uS0+m*1.3,cover); o.a=mix(o.a,uAmt*(1.-.3*x*x),cover); }
+  gl_FragColor=o; }`,{...W,uDye:tx(),uAsp:S.uAsp,uR:fl(.02),uAmt:fl(1),uSeed:fl(0),uMode:fl(0),uBase:fl(0),uMarb:fl(2),uLen:fl(0),uS0:fl(0),uA:v2(),uB:v2(),uIds:{value:new THREE.Vector4()},uCuts:{value:new THREE.Vector3()}});
+M.brush.extensions={derivatives:true};
+
 /* a finger in the liquid: along the stroke from uA to uB the liquid is taken along at the finger's speed, fading out over a fingertip's width */
 M.stir=mat(`uniform sampler2D uV; uniform float uAsp,uR; uniform vec2 uA,uB,uVel;
 void main(){ vec2 v=texture2D(uV,vUv).xy, p=vUv*vec2(uAsp,1.), ab=uB-uA; float t=clamp(dot(p-uA,ab)/max(dot(ab,ab),1e-8),0.,1.); vec2 d=p-(uA+ab*t);
@@ -418,6 +443,18 @@ function burst(x,y,str,ci){ if(!roomAt(x,y)) return -1; str=str==null?1:str;
   const k=1+Math.floor(Math.random()*5); for(let i=0;i<k;i++){ const a=Math.random()*6.283, dd=r*(1.25+1.7*Math.random()), id=mix.ids[Math.floor(Math.random()*mix.ids.length)];
     const sx=x+Math.cos(a)*dd, sy=y+Math.sin(a)*dd; if(roomAt(sx,sy)) drop(sx,sy,r*(.035+.12*Math.random()*Math.random()),1.2,{ids:[id],share:[1]}); }
   return mi; }
+/* brush: a stroke keeps one mix, one seed and one streak count from start to end (st), and is laid down piece by piece as the pointer moves */
+let brushOn=false;
+function newStroke(){ const mi=mixSel>=0?mixSel:Math.floor(Math.random()*MIXES.length); return {mix:MIXES[mi],seed:Math.random()*60,marb:1.3+1.9*Math.random(),s0:(Math.random()-.5)*3,len:0}; }
+function brushSeg(st,x0,y0,x1,y1){ const u=M.brush.uniforms, mix=st.mix, n=mix.ids.length; let acc=0; const cuts=[1,1,1];
+  for(let i=0;i<3;i++){ acc+=mix.share[i]!=null?mix.share[i]:1; cuts[i]=i<n-1?acc:1; }
+  u.uIds.value.set(mix.ids[0],mix.ids[Math.min(1,n-1)],mix.ids[Math.min(2,n-1)],mix.ids[Math.min(3,n-1)]); u.uCuts.value.set(cuts[0],cuts[1],cuts[2]);
+  u.uA.value.set(x0,y0); u.uB.value.set(x1,y1); u.uR.value=(.007+.03*sizeV)/Math.sqrt(view.z); u.uAmt.value=1.25; u.uSeed.value=st.seed; u.uMarb.value=st.marb; u.uLen.value=st.len; u.uS0.value=st.s0;
+  u.uMode.value=0; u.uBase.value=0; u.uDye.value=wa.a.texture; pass(M.brush,wa.b); wa.swap();
+  u.uBase.value=4; u.uDye.value=wb.a.texture; pass(M.brush,wb.b); wb.swap();
+  u.uMode.value=1; u.uDye.value=dye.a.texture; pass(M.brush,dye.b); dye.swap();
+  st.len+=Math.hypot(x1-x0,y1-y0); }
+function setBrush(on){ brushOn=on; $('#bru').textContent='Drag: '+(on?'brush':'stir'); $('#hintd').textContent=on?'Drag: paint a line. Click: a dab. B: back to stirring.':'Click the paper: drop a blob. Drag through paint: stir. B: brush.'; }
 function seedPools(){}   /* the paper starts empty */
 function reset(){ alloc(qual,false); bursts.length=0; seedPools(); }
 
@@ -464,17 +501,18 @@ const cv=renderer.domElement, fingers=new Map(); let panning=null;
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('pointerdown',e=>{ cv.setPointerCapture(e.pointerId);
   if(e.shiftKey||e.button===1||e.button===2){ panning={id:e.pointerId,x:e.clientX,y:e.clientY}; return; }
-  const [x,y]=toDomain(e.clientX,e.clientY,view.z,view.x,view.y); fingers.set(e.pointerId,{x0:e.clientX,y0:e.clientY,moved:false,px:x,py:y,x,y}); });
+  const [x,y]=toDomain(e.clientX,e.clientY,view.z,view.x,view.y); fingers.set(e.pointerId,{x0:e.clientX,y0:e.clientY,moved:false,px:x,py:y,x,y,st:brushOn?newStroke():null}); });
 cv.addEventListener('pointermove',e=>{
   if(panning&&panning.id===e.pointerId){ const [w,h]=span(view.zT); view.xT-=(e.clientX-panning.x)/innerWidth*w; view.yT+=(e.clientY-panning.y)/innerHeight*h; panning.x=e.clientX; panning.y=e.clientY; clampView(); return; }
   const f=fingers.get(e.pointerId); if(!f) return; if(!f.moved&&Math.hypot(e.clientX-f.x0,e.clientY-f.y0)<7) return; f.moved=true;
   const [x,y]=toDomain(e.clientX,e.clientY,view.z,view.x,view.y); f.x=x; f.y=y; });
 function pointerEnd(e,tap){ if(panning&&panning.id===e.pointerId){ panning=null; return; } const f=fingers.get(e.pointerId); if(!f) return; fingers.delete(e.pointerId);
-  if(tap&&!f.moved) burst(f.x,f.y,.8+.5*Math.random()); }
+  if(tap&&!f.moved){ if(f.st) brushSeg(f.st,f.x,f.y,f.x,f.y); else burst(f.x,f.y,.8+.5*Math.random()); } }   /* a tap: a blob, or with the brush a single dab */
 cv.addEventListener('pointerup',e=>pointerEnd(e,true));
 cv.addEventListener('pointercancel',e=>pointerEnd(e,false));
 /* once a frame: each moving finger pushes the liquid along its stroke. The finger's speed is eased and capped, so a jerk of the mouse cannot blow the liquid apart. */
 function stir(dt){ for(const f of fingers.values()){ if(!f.moved) continue; const dx=f.x-f.px, dy=f.y-f.py; if(dx*dx+dy*dy<1e-9) continue;
+    if(f.st){ if(Math.hypot(dx,dy)<.0015) continue; brushSeg(f.st,f.px,f.py,f.x,f.y); f.px=f.x; f.py=f.y; continue; }   /* brush: lay paint, do not push the liquid */
     let vx=dx/Math.max(dt,1/120), vy=dy/Math.max(dt,1/120); const sp=Math.hypot(vx,vy), mx=1.6; if(sp>mx){ vx*=mx/sp; vy*=mx/sp; }
     const u=M.stir.uniforms; u.uV.value=vel.a.texture; u.uA.value.set(f.px,f.py); u.uB.value.set(f.x,f.y); u.uVel.value.set(vx,vy); u.uR.value=.032/Math.sqrt(view.z); pass(M.stir,vel.b); vel.swap();
     f.px=f.x; f.py=f.y; } }
@@ -513,6 +551,7 @@ setDensity(.7); setLines(.5); setFlow(0);
 function setMix(i){ mixSel=i>=MIXES.length?-1:i; $('#mix').textContent='Mix: '+(mixSel<0?'random':MIXES[mixSel].name); }
 $('#mix').onclick=()=>setMix(mixSel+1);
 $('#siz').oninput=e=>sizeV=+e.target.value/100;
+$('#bru').onclick=()=>setBrush(!brushOn);
 /* colour sets move on by themselves unless switched off; picking one by hand restarts the wait */
 let cyc=false, nextPal=16; const PAL_EVERY=16;
 function setCyc(v){ cyc=v; nextPal=simT+PAL_EVERY; $('#cyc').textContent='Change: '+(cyc?'auto':'off'); }
@@ -533,7 +572,7 @@ $('#img').onchange=e=>{ const fi=e.target.files[0]; if(!fi) return; const im=new
   im.onload=()=>{ URL.revokeObjectURL(url); if(imgFor==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } shapeUI(); };
   im.onerror=()=>{ URL.revokeObjectURL(url); $('#tip').textContent='That file could not be read as a picture.'; }; im.src=url; };
 /* a typed letter must not also trigger the keyboard shortcuts */
-addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='m'||e.key==='M') setMix(mixSel+1); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='a'||e.key==='A') setAuto(!auto); });
+addEventListener('keydown',e=>{ if(e.target&&(e.target.tagName==='INPUT'&&e.target.type==='text'||e.target.tagName==='SELECT')) return; if(e.key==='c'||e.key==='C') $('#col').onclick(); if(e.key==='v'||e.key==='V') setCyc(!cyc); if(e.key==='x'||e.key==='X') reset(); if(e.key==='m'||e.key==='M') setMix(mixSel+1); if(e.key==='b'||e.key==='B') setBrush(!brushOn); if(e.key==='f'||e.key==='F') setWet(!wet); if(e.key==='a'||e.key==='A') setAuto(!auto); });
 
 /* ---------------- start and frame loop ---------------- */
 resize(); DA=clamp(SA,.5,2.2); view.x=view.xT=DA/2;
@@ -562,7 +601,7 @@ requestAnimationFrame(frame);
 /* test hook: steps(n) runs the simulation by hand (headless browsers are too slow to wait for) */
 const probeRT=new THREE.WebGLRenderTarget(128,72,{depthBuffer:false}), probeM=mat(`uniform sampler2D uT,uV; void main(){ gl_FragColor=vec4(texture2D(uT,vUv).a/16.,length(texture2D(uV,vUv).xy)*2.,sol(vUv),1.); }`.replace('uniform sampler2D uT,uV;','uniform sampler2D uT,uV;\n'+SOL),{...W,uT:tx(),uV:tx()}), probeB=new Uint8Array(128*72*4);
 function probe(){ probeM.uniforms.uT.value=dye.a.texture; probeM.uniforms.uV.value=vel.a.texture; pass(probeM,probeRT); renderer.readRenderTargetPixels(probeRT,0,0,128,72,probeB); let mx=0,sm=0,vm=0,n1=0,ws=0; for(let i=0;i<128*72;i++){ const h=probeB[i*4]/255*16; ws+=probeB[i*4+2]>127?1:0; mx=Math.max(mx,h); sm+=h; if(h>.66) n1++; vm=Math.max(vm,probeB[i*4+1]/255/2); } return {walls:+(ws/9216).toFixed(3),maxThick:+mx.toFixed(2),meanThick:+(sm/9216).toFixed(3),areaOver:n1,maxSpeed:+vm.toFixed(3)}; }
-window.__lab={rd(n){ const t={vel:()=>vel.a,wa:()=>wa.a,wb:()=>wb.a,dye:()=>dye.a,div:()=>divT,src:()=>srcT,pres:()=>pres.a}[n](); const b=new Float32Array(t.width*t.height*4); const tmp=rt(t.width,t.height,true); M.copy.uniforms.uT.value=t.texture; pass(M.copy,tmp); renderer.readRenderTargetPixels(tmp,0,0,t.width,t.height,b); tmp.dispose(); return {w:t.width,h:t.height,d:Array.from(b,x=>Math.round(x*1e4)/1e4)}; },M,probe,setMix,MIXES,setSpeed,setWet,WETSET,setDensity,setLines,setFlow,setShapes,setImg(url,which){ return new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(which==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } r(fluidFrac); }; im.src=url; }); },solidAt,setText(t){ shapeText=t; },setAuto,setCyc,stroke(x0,y0,x1,y1,n){ const u=M.stir.uniforms; for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; u.uV.value=vel.a.texture; u.uA.value.set(x0+(x1-x0)*a,y0+(y1-y0)*a); u.uB.value.set(x0+(x1-x0)*b,y0+(y1-y0)*b); u.uVel.value.set((x1-x0)/n*30,(y1-y0)/n*30); u.uR.value=.032; pass(M.stir,vel.b); vel.swap(); for(let k=0;k<3;k++) step(); } },burst,reset,setPal,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },run(){ hold=false; },view,info:()=>({simW,simH,dyeW,dyeH,DA,FLOAT_OK,simT,bursts:bursts.length})};
+window.__lab={setBrush,brushLine(pts){ const st=newStroke(); for(let i=1;i<pts.length;i++){ brushSeg(st,pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]); step(); } },rd(n){ const t={vel:()=>vel.a,wa:()=>wa.a,wb:()=>wb.a,dye:()=>dye.a,div:()=>divT,src:()=>srcT,pres:()=>pres.a}[n](); const b=new Float32Array(t.width*t.height*4); const tmp=rt(t.width,t.height,true); M.copy.uniforms.uT.value=t.texture; pass(M.copy,tmp); renderer.readRenderTargetPixels(tmp,0,0,t.width,t.height,b); tmp.dispose(); return {w:t.width,h:t.height,d:Array.from(b,x=>Math.round(x*1e4)/1e4)}; },M,probe,setMix,MIXES,setSpeed,setWet,WETSET,setDensity,setLines,setFlow,setShapes,setImg(url,which){ return new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(which==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } r(fluidFrac); }; im.src=url; }); },solidAt,setText(t){ shapeText=t; },setAuto,setCyc,stroke(x0,y0,x1,y1,n){ const u=M.stir.uniforms; for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; u.uV.value=vel.a.texture; u.uA.value.set(x0+(x1-x0)*a,y0+(y1-y0)*a); u.uB.value.set(x0+(x1-x0)*b,y0+(y1-y0)*b); u.uVel.value.set((x1-x0)/n*30,(y1-y0)/n*30); u.uR.value=.032; pass(M.stir,vel.b); vel.swap(); for(let k=0;k<3;k++) step(); } },burst,reset,setPal,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },run(){ hold=false; },view,info:()=>({simW,simH,dyeW,dyeH,DA,FLOAT_OK,simT,bursts:bursts.length})};
 }
 (function boot(){ if(innerWidth>8&&innerHeight>8) main(); else requestAnimationFrame(boot); })();
 </script>
