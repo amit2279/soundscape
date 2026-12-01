@@ -195,8 +195,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy;
   vec2 o=uDTx*2.5; vec4 m=(texture2D(uDye,c+vec2(o.x,0.))+texture2D(uDye,c-vec2(o.x,0.))+texture2D(uDye,c+vec2(0.,o.y))+texture2D(uDye,c-vec2(0.,o.y)))*.25;
   d=mix(d,m,min(.4,sp*uMix));
   float dv=texture2D(uDiv,vUv).x; d*=mix(vec4(1.),vec4(clamp(1./(1.+uDt*dv),.6,1.5)*uFade),uThin);   /* only thickness thins and fades; which-paint and layer number are just carried */
-  /* which-paint channels only: pull each value a little towards 0 or 1. Stretching paint thins these values out; left alone, a streak fades into
-     a faint residue (invisible, but it cast grey shadows everywhere) and blobs open into holes. This keeps paint whole and its edge crisp. */
+  /* uCrisp is 0 and must stay 0 for the which-paint channels (see step()): it ate paint wherever two paints shared a pixel, and blobs fell apart when stirred. */
   if(uCrisp>0.) d=mix(d,smoothstep(.22,.78,d),uCrisp);
   if(!(d.a>=0.&&d.a<1e4)) d=vec4(0.);
   /* close to a wall and under it, the colour is a smooth continuation of the liquid just outside (looked up a cell and a half out along the wall's normal).
@@ -447,7 +446,7 @@ function step(){ const dt=DT; simT+=dt; stepN++; S.uTime.value=simT; let u;
   u=M.advD.uniforms; u.uV.value=vel.a.texture; u.uDye.value=dye.a.texture; u.uDiv.value=divT.texture;
   u.uFade.value=(stepN%64===0)?1-64*dt*(auto?Math.min(.12,FADE_AUTO/fluidFrac):FADE):1;   /* a small shape fills up sooner, so it clears faster */   /* in steps big enough to survive half-float rounding */
   u.uThin.value.set(0,0,0,1); u.uCrisp.value=0; pass(M.advD,dye.b); dye.swap();
-  u.uThin.value.set(0,0,0,0); u.uCrisp.value=.14; u.uDye.value=wa.a.texture; pass(M.advD,wa.b); wa.swap(); u.uDye.value=wb.a.texture; pass(M.advD,wb.b); wb.swap();
+  u.uThin.value.set(0,0,0,0); u.uCrisp.value=0;   /* sharpening the which-paint values was tried at .14 and removed: where paints share a pixel each value is below a half, so it deleted paint */ u.uDye.value=wa.a.texture; pass(M.advD,wa.b); wa.swap(); u.uDye.value=wb.a.texture; pass(M.advD,wb.b); wb.swap();
   M.advV.uniforms.uV.value=vel.a.texture; pass(M.advV,vel.b); vel.swap(); }
 
 /* ---------------- view: straight down, heavy pan and zoom ---------------- */

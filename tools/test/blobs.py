@@ -12,7 +12,7 @@ try:
         pg=b.new_page(viewport={'width':1120,'height':630})
         pg.on('console',lambda m: logs.append(m.type+': '+m.text) if m.type in('error','warning') else None)
         pg.on('pageerror',lambda e: logs.append('PAGEERROR: '+str(e)))
-        pg.goto('http://127.0.0.1:8778/lab.html?hold&q='+Q); time.sleep(2)
+        pg.goto('http://127.0.0.1:8778/lab.html?hold&c='+os.environ.get('C','.14')+'&q='+Q); time.sleep(2)
         for s in sys.argv[1:]:
             if s.startswith('shot:'): time.sleep(.8); pg.screenshot(timeout=120000,path='shots/'+s[5:]+'.png')
             elif s.startswith('n:'):
