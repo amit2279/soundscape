@@ -15,7 +15,7 @@ select,#txt{font:inherit;color:#fff;background:rgba(20,20,34,.9);border:1px soli
 #hud{position:fixed;left:14px;top:12px;z-index:2;color:#3a3840;white-space:pre;pointer-events:none;opacity:.75}
 </style></head><body>
 <div id="hud"></div>
-<div id="bar"><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button><button id="mix" title="Which paints go into the next blob (M)">Mix: random</button><button id="col" style="display:none"></button><button id="cyc" title="Colour sets change by themselves (V)" style="display:none">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: off</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How big the next blob is">Size <input id="siz" type="range" min="0" max="100" value="50"></label><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="70"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="0"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the seam between two paints is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip">Click the paper: drop a blob. Drag through paint: stir. Shift-drag: pan. Scroll: zoom.</span></div>
+<div id="bar"><button id="fin" title="Flat colour, or wet paint with thickness and shine (F)">Finish: wet</button><button id="mix" title="Which paints go into the next blob (M)">Mix: random</button><button id="col" style="display:none"></button><button id="cyc" title="Colour sets change by themselves (V)" style="display:none">Change: off</button><button id="auto" title="Beads drop by themselves (A)">Auto drops: off</button><label>Mask <select id="msk"><option value="none">none</option><option>circle</option><option>heart</option><option>star</option><option>hexagon</option><option>blob</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><label>Object <select id="obj"><option value="none">none</option><option>circle</option><option>star</option><option>heart</option><option>triangle</option><option value="pair">circle + star</option><option value="text">text</option><option value="image">image / SVG…</option></select></label><input id="txt" type="text" maxlength="14" value="FLOW" title="Text for a text mask or object" style="display:none"><input id="img" type="file" accept="image/*,.svg" style="display:none"><button id="clr" title="Start again with fresh pools (X)">Clear</button><label title="How big the next blob is">Size <input id="siz" type="range" min="0" max="100" value="50"></label><label title="How thick the paint is">Density <input id="den" type="range" min="0" max="100" value="70"></label><label title="How many layers show inside each paint">Lines <input id="lin" type="range" min="0" max="100" value="50"></label><label title="Slow wide currents that draw the layers out into lines">Flow <input id="flo" type="range" min="0" max="100" value="0"></label><label title="How fast everything moves. The flow itself stays the same.">Speed <input id="spd" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How high the paint stands">Thickness <input id="thk" type="range" min="0" max="100" value="44"></label><label class="wetc" title="How strongly the surface mirrors the lights">Shine <input id="shi" type="range" min="0" max="100" value="50"></label><label class="wetc" title="How wide and soft the rounding of each pool is">Roundness <input id="rnd" type="range" min="0" max="100" value="33"></label><label class="wetc" title="How dark the shadow a blob throws on the paper is">Shadow <input id="shd" type="range" min="0" max="100" value="30"></label><label class="wetc" title="How dark the rim of a blob is">Creases <input id="crs" type="range" min="0" max="100" value="48"></label><label>Quality <input id="q" type="range" min="1" max="5" step="1" value="3"></label><span class="sp"></span><span id="tip">Click the paper: drop a blob. Drag through paint: stir. Shift-drag: pan. Scroll: zoom.</span></div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script>
 /* The whole lab runs inside main(), which is only called once the page has a real size. Inside a chat panel the frame can start at 0 x 0;
@@ -122,7 +122,8 @@ void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
   vec2 pa=p*1.7+uTime*.035; float a0=fb(pa), ax=fb(pa+vec2(.05,0.)), ay=fb(pa+vec2(0.,.05));
   f+=vec2(ay-a0,-(ax-a0))*uAmb;
   v+=f*uDt; v/=1.+uDrag*uDt;
-  /* dry paper: where there is no paint the liquid is braked hard every step, so paint creeps outward as a blob settles but does not run */
+  /* (a brake on bare paper was tried and removed, uPaper = 1: it acted cell by cell at a blob's edge and tore the edge off in blocks when paint was stirred.
+     A blob holds its shape because thick paint resists moving and nothing pushes it once it has levelled.) */
   v*=mix(uPaper,1.,smoothstep(0.,.6,dot(texture2D(uWA,vUv),vec4(1.))+dot(texture2D(uWB,vUv),vec4(1.))));
   /* inside a closed shape the liquid is a little stickier and grips the walls: each cell leans towards its neighbours (a wall counts as still).
      Without this, narrow parts of a shape pick up a cell-sized ripple, which prints a grid into the colour. */
@@ -130,7 +131,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy; vec2 p=vUv*vec2(uAsp,1.);
     vec2 av=(texture2D(uV,l).xy*(1.-sol(l))+texture2D(uV,r).xy*(1.-sol(r))+texture2D(uV,b).xy*(1.-sol(b))+texture2D(uV,t).xy*(1.-sol(t)))*.25;
     v=mix(v,av+f*uDt,.07); }
   v*=1.-sol(vUv);
-  gl_FragColor=vec4(v,0.,1.); }`,{...W,uV:tx(),uCurl:tx(),uDye:tx(),uTx:S.uTx,uDx:S.uDx,uAsp:S.uAsp,uDt:S.uDt,uTime:S.uTime,uVort:fl(VORT),uFing:fl(FING),uCn:fl(CNOISE),uDrag:fl(DRAG),uAmb:fl(.11),uPaper:fl(.72),uWA:tx(),uWB:tx(),uB:{value:Array.from({length:NBURST},()=>new THREE.Vector4(0,0,0,0))}});
+  gl_FragColor=vec4(v,0.,1.); }`,{...W,uV:tx(),uCurl:tx(),uDye:tx(),uTx:S.uTx,uDx:S.uDx,uAsp:S.uAsp,uDt:S.uDt,uTime:S.uTime,uVort:fl(VORT),uFing:fl(FING),uCn:fl(CNOISE),uDrag:fl(DRAG),uAmb:fl(.11),uPaper:fl(1),uWA:tx(),uWB:tx(),uB:{value:Array.from({length:NBURST},()=>new THREE.Vector4(0,0,0,0))}});
 
 /* the source: pigment piled higher than the film pushes outward. r = source, g = 1 where there is liquid. */
 M.src=mat(`uniform sampler2D uDye; uniform vec2 uTx; uniform float uAsp,uKap,uHref;
@@ -177,7 +178,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy; gl_FragColor=vec4(texture2D(uV,vUv-uDt
 
 /* the dye is carried by the flow. Where the flow spreads (positive divergence) the pigment thins by the same amount, so none is made or lost.
    Everything in this pass is smooth: the ragged edge comes from the flow itself, never from a texture laid on the colour. */
-M.advD=mat(`uniform sampler2D uV,uDye,uDiv; uniform float uAsp,uDt,uFade,uMix; uniform vec2 uDTx,uTx; uniform vec4 uThin;
+M.advD=mat(`uniform sampler2D uV,uDye,uDiv; uniform float uAsp,uDt,uFade,uMix; uniform vec2 uDTx,uTx; uniform vec4 uThin; uniform float uCrisp;
 ${SOL}
 /* a sharper way to read between texels than the plain blend, which blurs a little every step and would soften blob edges and fine lines */
 vec4 catrom(sampler2D t,vec2 uv,vec2 sz){ vec2 sp=uv*sz, t1=floor(sp-.5)+.5, f=sp-t1;
@@ -194,6 +195,9 @@ void main(){ vec2 v=texture2D(uV,vUv).xy;
   vec2 o=uDTx*2.5; vec4 m=(texture2D(uDye,c+vec2(o.x,0.))+texture2D(uDye,c-vec2(o.x,0.))+texture2D(uDye,c+vec2(0.,o.y))+texture2D(uDye,c-vec2(0.,o.y)))*.25;
   d=mix(d,m,min(.4,sp*uMix));
   float dv=texture2D(uDiv,vUv).x; d*=mix(vec4(1.),vec4(clamp(1./(1.+uDt*dv),.6,1.5)*uFade),uThin);   /* only thickness thins and fades; which-paint and layer number are just carried */
+  /* which-paint channels only: pull each value a little towards 0 or 1. Stretching paint thins these values out; left alone, a streak fades into
+     a faint residue (invisible, but it cast grey shadows everywhere) and blobs open into holes. This keeps paint whole and its edge crisp. */
+  if(uCrisp>0.) d=mix(d,smoothstep(.22,.78,d),uCrisp);
   if(!(d.a>=0.&&d.a<1e4)) d=vec4(0.);
   /* close to a wall and under it, the colour is a smooth continuation of the liquid just outside (looked up a cell and a half out along the wall's normal).
      The flow is worked out on a coarser grid than the colour; without this the strip between the two grids kept stale colour and showed as steps along the edge. */
@@ -202,7 +206,7 @@ void main(){ vec2 v=texture2D(uV,vUv).xy;
       float nl=length(nrm);
       if(nl>.02){ vec2 q=vUv-nrm/nl*(1.6+2.4*(sv-.3))*uTx.y/vec2(uAsp,1.); d=texture2D(uDye,q); }
       else d=texture2D(uDye,vUv); } }
-  gl_FragColor=max(d,0.); }`,{...W,uTx:S.uTx,uV:tx(),uDye:tx(),uDiv:tx(),uAsp:S.uAsp,uDt:S.uDt,uFade:fl(1),uMix:fl(MIX),uDTx:v2(),uThin:{value:new THREE.Vector4(0,0,0,1)}});
+  gl_FragColor=max(d,0.); }`,{...W,uTx:S.uTx,uV:tx(),uDye:tx(),uDiv:tx(),uAsp:S.uAsp,uDt:S.uDt,uFade:fl(1),uMix:fl(MIX),uDTx:v2(),uThin:{value:new THREE.Vector4(0,0,0,1)},uCrisp:fl(0)});
 
 /* pour paint. Three textures get the same footprint:
    uMode 0: which-paint channels are replaced by uVal inside the footprint (new paint covers what was there);
@@ -261,7 +265,7 @@ void main(){ vec2 uv=uC+(vUv-.5)*uVw; vec3 c0=lit(uv), c=c0;
 
 /* the picture. At each pixel: the strongest paint wins outright (and the runner-up only softens the one-pixel edge between them).
    Its colour depends on which layer the pixel is in: layer number times the Lines control, cut into bands. Each band has its own shade. */
-M.paint=mat(`uniform sampler2D uWA,uWB,uDye,uSolid,uH; uniform vec2 uC,uVw,uHTx; uniform vec3 uPig[8]; uniform float uLines,uWalls,uNP,uWet,uBump,uGloss,uAspS,uCrease;
+M.paint=mat(`uniform sampler2D uWA,uWB,uDye,uSolid,uH; uniform vec2 uC,uVw,uHTx; uniform vec3 uPig[8]; uniform float uLines,uWalls,uNP,uWet,uBump,uGloss,uAspS,uCrease,uShadow;
 /* a studio light seen in the wet surface: soft-edged, so a highlight has a shape and a falloff, never a pin-point */
 float box(vec2 q,vec2 c,vec2 hs,float sft){ vec2 d=abs(q-c)-hs; return 1.-smoothstep(0.,sft,max(d.x,d.y)); }
 float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
@@ -293,10 +297,10 @@ void main(){ vec2 uv=uC+(vUv-.5)*uVw; vec4 A=texture2D(uWA,uv), B=texture2D(uWB,
     c+=vec3(1.,.99,.97)*E*uGloss; }
   /* paper wherever no paint has been dropped, with a clean edge. With the wet finish the blob also throws a soft shadow, down and to the right. */
   float cov=dot(A,vec4(1.))+dot(B,vec4(1.)), ca=clamp((cov-.5)/(fwidth(cov)*1.2+1e-5)+.5,0.,1.);
-  vec3 paper=vec3(.988,.986,.982); if(uWet>.5) paper*=1.-.34*smoothstep(.02,.5,texture2D(uH,uv+vec2(-.0035*uHTx.x/uHTx.y,.0055)).b);
+  vec3 paper=vec3(.988,.986,.982); if(uWet>.5) paper*=1.-uShadow*smoothstep(.06,.5,texture2D(uH,uv+vec2(-.002*uHTx.x/uHTx.y,.0032)).b);
   c=mix(paper,c,ca);
   c=mix(c,vec3(.07,.07,.09),wall(uv));
-  gl_FragColor=vec4(c,1.); }`,{uSolid:S.uSolid,uWalls:S.uWalls,uWA:tx(),uWB:tx(),uDye:tx(),uC:v2(),uVw:v2(),uPig:{value:Array.from({length:8},()=>new THREE.Vector3(.5,.5,.5))},uLines:fl(1),uNP:fl(NP),uH:tx(),uHTx:v2(),uWet:fl(1),uBump:fl(.011),uGloss:fl(.5),uAspS:fl(1.6),uCrease:fl(.38)});
+  gl_FragColor=vec4(c,1.); }`,{uSolid:S.uSolid,uWalls:S.uWalls,uWA:tx(),uWB:tx(),uDye:tx(),uC:v2(),uVw:v2(),uPig:{value:Array.from({length:8},()=>new THREE.Vector3(.5,.5,.5))},uLines:fl(1),uNP:fl(NP),uH:tx(),uHTx:v2(),uWet:fl(1),uBump:fl(.011),uGloss:fl(.5),uAspS:fl(1.6),uCrease:fl(.38),uShadow:fl(.12)});
 M.paint.extensions={derivatives:true};
 
 /* ---- wet finish. The surface of the paint, as a height, from three things already in the simulation (no new texture):
@@ -306,7 +310,7 @@ M.paint.extensions={derivatives:true};
    3. each layer sits a hair higher or lower than the next, so layer lines catch the light. Faded out where lines are too fine to resolve. */
 M.blur=mat(`uniform sampler2D uT; uniform vec2 uDir;
 void main(){ vec4 a=texture2D(uT,vUv)*.19; a+=(texture2D(uT,vUv+uDir)+texture2D(uT,vUv-uDir))*.17; a+=(texture2D(uT,vUv+uDir*2.)+texture2D(uT,vUv-uDir*2.))*.12; a+=(texture2D(uT,vUv+uDir*3.)+texture2D(uT,vUv-uDir*3.))*.075; a+=(texture2D(uT,vUv+uDir*4.)+texture2D(uT,vUv-uDir*4.))*.04; gl_FragColor=a; }`,{uT:tx(),uDir:v2()});
-M.cov=mat(`uniform sampler2D uWA,uWB; void main(){ gl_FragColor=vec4(dot(texture2D(uWA,vUv),vec4(1.))+dot(texture2D(uWB,vUv),vec4(1.))); }`,{uWA:tx(),uWB:tx()});
+M.cov=mat(`uniform sampler2D uWA,uWB; void main(){ gl_FragColor=vec4(smoothstep(.4,.6,dot(texture2D(uWA,vUv),vec4(1.))+dot(texture2D(uWB,vUv),vec4(1.)))); }`,{uWA:tx(),uWB:tx()});   /* 1 where paint shows, 0 where it does not: faint leftovers count as no paint */
 /* r: height. g: how far inside the blob's edge (0 at the rim, 1 well inside). b: the blurred "is there paint" itself, which outside a blob is its shadow. */
 M.hgt=mat(`uniform sampler2D uWA,uWB,uBA,uDye; uniform float uLines;
 float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
@@ -442,8 +446,8 @@ function step(){ const dt=DT; simT+=dt; stepN++; S.uTime.value=simT; let u;
   u=M.div.uniforms; u.uV.value=vel.a.texture; u.uSrcOn.value=0; pass(M.div,divT);   /* what the flow really does, for thinning */
   u=M.advD.uniforms; u.uV.value=vel.a.texture; u.uDye.value=dye.a.texture; u.uDiv.value=divT.texture;
   u.uFade.value=(stepN%64===0)?1-64*dt*(auto?Math.min(.12,FADE_AUTO/fluidFrac):FADE):1;   /* a small shape fills up sooner, so it clears faster */   /* in steps big enough to survive half-float rounding */
-  u.uThin.value.set(0,0,0,1); pass(M.advD,dye.b); dye.swap();
-  u.uThin.value.set(0,0,0,0); u.uDye.value=wa.a.texture; pass(M.advD,wa.b); wa.swap(); u.uDye.value=wb.a.texture; pass(M.advD,wb.b); wb.swap();
+  u.uThin.value.set(0,0,0,1); u.uCrisp.value=0; pass(M.advD,dye.b); dye.swap();
+  u.uThin.value.set(0,0,0,0); u.uCrisp.value=.14; u.uDye.value=wa.a.texture; pass(M.advD,wa.b); wa.swap(); u.uDye.value=wb.a.texture; pass(M.advD,wb.b); wb.swap();
   M.advV.uniforms.uV.value=vel.a.texture; pass(M.advV,vel.b); vel.swap(); }
 
 /* ---------------- view: straight down, heavy pan and zoom ---------------- */
@@ -489,6 +493,7 @@ function setWet(v){ wet=v; $('#fin').textContent='Finish: '+(wet?'wet':'flat'); 
 /* the wet finish, each on its own slider (0..1): how high the paint stands, how much it mirrors, how wide the rounding is, how dark the seams are */
 const WETSET={thk:v=>M.paint.uniforms.uBump.value=.001+.0227*v, shi:v=>M.paint.uniforms.uGloss.value=v, rnd:v=>roundV=1+3*v, crs:v=>M.paint.uniforms.uCrease.value=.8*v};
 for(const k in WETSET) $('#'+k).oninput=e=>WETSET[k](+e.target.value/100);
+$('#shd').oninput=e=>M.paint.uniforms.uShadow.value=.4*(+e.target.value/100);
 $('#fin').onclick=()=>setWet(!wet);
 let densV=.55, flowV=.5, speedV=1;
 /* Speed: 0 is stopped, the middle is normal, the top is three times as fast */
