@@ -188,9 +188,11 @@ vec4 catrom(sampler2D t,vec2 uv,vec2 sz){ vec2 sp=uv*sz, t1=floor(sp-.5)+.5, f=s
     +texture2D(t,vec2(t0.x,t3.y))*w0.x*w3.y+texture2D(t,vec2(t12.x,t3.y))*w12.x*w3.y+texture2D(t,vec2(t3.x,t3.y))*w3.x*w3.y; }
 void main(){ vec2 v=texture2D(uV,vUv).xy;
   float sp=length(v); vec2 c=vUv-uDt*v/vec2(uAsp,1.);   /* a plain, smooth carry. No fine noise here: it left a scratchy texture in the colour (owner rejected it twice) */
-  vec4 d=catrom(uDye,c,1./uDTx);
+  vec4 d;
+  /* liquid that is all but still (under 1/250 of a texel a step) is left exactly as it is: re-reading it every step for no visible movement only wears it away */
+  if(sp*uDt<.004*uDTx.y) d=texture2D(uDye,vUv); else { d=catrom(uDye,c,1./uDTx);
   { vec2 tp=(floor(c/uDTx-.5)+.5)*uDTx; vec4 q0=texture2D(uDye,tp), q1=texture2D(uDye,tp+vec2(uDTx.x,0.)), q2=texture2D(uDye,tp+vec2(0.,uDTx.y)), q3=texture2D(uDye,tp+uDTx);
-    d=clamp(d,min(min(q0,q1),min(q2,q3)),max(max(q0,q1),max(q2,q3))); }
+    d=clamp(d,min(min(q0,q1),min(q2,q3)),max(max(q0,q1),max(q2,q3))); } }
   /* moving liquid mixes with what it passes over: a little blur that grows with speed and is nothing at rest. This is the stain. */
   vec2 o=uDTx*2.5; vec4 m=(texture2D(uDye,c+vec2(o.x,0.))+texture2D(uDye,c-vec2(o.x,0.))+texture2D(uDye,c+vec2(0.,o.y))+texture2D(uDye,c-vec2(0.,o.y)))*.25;
   d=mix(d,m,min(.4,sp*uMix));
@@ -332,7 +334,7 @@ let bl=null, hT=null;   /* wet finish: blurred which-paint (half size) and the h
 let DA=1, vel,pres,dye,curlT,divT,srcT, simW=0,simH=0,dyeW=0,dyeH=0, qual=3, stepN=0, simT=0;
 function sizes(s){ return DA>=1?[Math.round(s*DA),s]:[s,Math.round(s/DA)]; }
 function alloc(q,keep){ const [sv,sd]=QUAL[q-1], [w,h]=sizes(sv), [dw,dh]=sizes(sd);
-  const nv=pair(w,h), np=pair(w,h), nd=pair(dw,dh,true), nc=rt(w,h), ndv=rt(w,h), nwa=pair(dw,dh), nwb=pair(dw,dh);
+  const nv=pair(w,h), np=pair(w,h), nd=pair(dw,dh,true), nc=rt(w,h), ndv=rt(w,h), nwa=pair(dw,dh,true), nwb=pair(dw,dh,true);   /* full precision: at half precision every carry step rounded the values down a notch, so paint slowly dissolved wherever the liquid crept */
   if(keep&&vel){ M.copy.uniforms.uT.value=vel.a.texture; pass(M.copy,nv.a); M.copy.uniforms.uT.value=dye.a.texture; pass(M.copy,nd.a); M.copy.uniforms.uT.value=wa.a.texture; pass(M.copy,nwa.a); M.copy.uniforms.uT.value=wb.a.texture; pass(M.copy,nwb.a); }
   else { renderer.setClearColor(0,0); for(const t of [nv.a,nv.b,np.a,np.b,nd.a,nd.b,nc,ndv,nwa.a,nwa.b,nwb.a,nwb.b]){ renderer.setRenderTarget(t); renderer.clear(); } }
   if(vel){ vel.dispose(); pres.dispose(); dye.dispose(); curlT.dispose(); divT.dispose(); wa.dispose(); wb.dispose(); }
@@ -560,7 +562,7 @@ requestAnimationFrame(frame);
 /* test hook: steps(n) runs the simulation by hand (headless browsers are too slow to wait for) */
 const probeRT=new THREE.WebGLRenderTarget(128,72,{depthBuffer:false}), probeM=mat(`uniform sampler2D uT,uV; void main(){ gl_FragColor=vec4(texture2D(uT,vUv).a/16.,length(texture2D(uV,vUv).xy)*2.,sol(vUv),1.); }`.replace('uniform sampler2D uT,uV;','uniform sampler2D uT,uV;\n'+SOL),{...W,uT:tx(),uV:tx()}), probeB=new Uint8Array(128*72*4);
 function probe(){ probeM.uniforms.uT.value=dye.a.texture; probeM.uniforms.uV.value=vel.a.texture; pass(probeM,probeRT); renderer.readRenderTargetPixels(probeRT,0,0,128,72,probeB); let mx=0,sm=0,vm=0,n1=0,ws=0; for(let i=0;i<128*72;i++){ const h=probeB[i*4]/255*16; ws+=probeB[i*4+2]>127?1:0; mx=Math.max(mx,h); sm+=h; if(h>.66) n1++; vm=Math.max(vm,probeB[i*4+1]/255/2); } return {walls:+(ws/9216).toFixed(3),maxThick:+mx.toFixed(2),meanThick:+(sm/9216).toFixed(3),areaOver:n1,maxSpeed:+vm.toFixed(3)}; }
-window.__lab={M,probe,setMix,MIXES,setSpeed,setWet,WETSET,setDensity,setLines,setFlow,setShapes,setImg(url,which){ return new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(which==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } r(fluidFrac); }; im.src=url; }); },solidAt,setText(t){ shapeText=t; },setAuto,setCyc,stroke(x0,y0,x1,y1,n){ const u=M.stir.uniforms; for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; u.uV.value=vel.a.texture; u.uA.value.set(x0+(x1-x0)*a,y0+(y1-y0)*a); u.uB.value.set(x0+(x1-x0)*b,y0+(y1-y0)*b); u.uVel.value.set((x1-x0)/n*30,(y1-y0)/n*30); u.uR.value=.032; pass(M.stir,vel.b); vel.swap(); for(let k=0;k<3;k++) step(); } },burst,reset,setPal,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },run(){ hold=false; },view,info:()=>({simW,simH,dyeW,dyeH,DA,FLOAT_OK,simT,bursts:bursts.length})};
+window.__lab={rd(n){ const t={vel:()=>vel.a,wa:()=>wa.a,wb:()=>wb.a,dye:()=>dye.a,div:()=>divT,src:()=>srcT,pres:()=>pres.a}[n](); const b=new Float32Array(t.width*t.height*4); const tmp=rt(t.width,t.height,true); M.copy.uniforms.uT.value=t.texture; pass(M.copy,tmp); renderer.readRenderTargetPixels(tmp,0,0,t.width,t.height,b); tmp.dispose(); return {w:t.width,h:t.height,d:Array.from(b,x=>Math.round(x*1e4)/1e4)}; },M,probe,setMix,MIXES,setSpeed,setWet,WETSET,setDensity,setLines,setFlow,setShapes,setImg(url,which){ return new Promise(r=>{ const im=new Image(); im.onload=()=>{ if(which==='mask'){ maskImg=im; setShapes('image',null); } else { objImg=im; setShapes(null,'image'); } r(fluidFrac); }; im.src=url; }); },solidAt,setText(t){ shapeText=t; },setAuto,setCyc,stroke(x0,y0,x1,y1,n){ const u=M.stir.uniforms; for(let i=0;i<n;i++){ const a=i/n,b=(i+1)/n; u.uV.value=vel.a.texture; u.uA.value.set(x0+(x1-x0)*a,y0+(y1-y0)*a); u.uB.value.set(x0+(x1-x0)*b,y0+(y1-y0)*b); u.uVel.value.set((x1-x0)/n*30,(y1-y0)/n*30); u.uR.value=.032; pass(M.stir,vel.b); vel.swap(); for(let k=0;k<3;k++) step(); } },burst,reset,setPal,steps(n){ hold=true; for(let i=0;i<n;i++) step(); },run(){ hold=false; },view,info:()=>({simW,simH,dyeW,dyeH,DA,FLOAT_OK,simT,bursts:bursts.length})};
 }
 (function boot(){ if(innerWidth>8&&innerHeight>8) main(); else requestAnimationFrame(boot); })();
 </script>
